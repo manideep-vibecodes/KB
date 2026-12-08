@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bedrock KB Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@800&family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#121212,#f3ece8);--mute:light-dark(#5c5652,#b4aaa4);--line:light-dark(#d6d0cb,#3d332e);--panel:light-dark(#f4f1ee,#1d1613);--red:light-dark(#ff4a1c,#ff5a2e);--redt:light-dark(#c4300c,#ff7d55)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Instrument Sans',system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:'Sofia Sans Condensed','Arial Narrow',sans-serif;font-weight:800;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px);max-width:17ch}
+h2{font-size:clamp(28px,3.4vw,38px);margin-bottom:10px}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.top{border-bottom:1px solid var(--line)}
+.head{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px 48px;align-items:end}
+.lead{font-size:18px;margin:14px 0 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.kpi{background:var(--bg);padding:12px 14px}
+.kpi b{display:block;font:800 clamp(26px,3vw,34px)/1 'Sofia Sans Condensed',sans-serif;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--mute)}
+.kpi.alert b{color:var(--redt)}
+.links{display:flex;gap:18px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);white-space:nowrap}
+.links a{color:var(--ink);font-weight:600;text-decoration:none;flex:none}
+.links a:hover{color:var(--redt)}
+@media(min-width:900px){.links{position:sticky;top:0;z-index:5}}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
+button,select{font:600 15px 'Instrument Sans',sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.sel{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.sw{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+.sw input{width:20px;height:20px;accent-color:var(--red)}
+.cap{border-left:4px solid var(--ink);padding:10px 16px;margin:6px 0 14px;font-size:19px;line-height:1.4;min-height:3.2em;max-width:none}
+.cap.bad{border-color:var(--red);color:var(--redt)}
+.cap small{display:block;font-size:13px;color:var(--mute)}
+.emu{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:1080px){.emu{grid-template-columns:minmax(0,1fr)}.head{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+#arch{display:block;width:100%;min-width:740px;height:auto}
+.ed{fill:none;stroke:var(--line);stroke-width:1.6}
+.ed.done{stroke:color-mix(in srgb,var(--red) 40%,var(--line))}
+.ed.on{stroke:var(--red);stroke-width:3}
+.nd rect{fill:var(--bg);stroke:var(--ink);stroke-width:1.2}
+.nd.data rect{fill:var(--panel)}
+.nd.ai rect{stroke-width:2}
+.nd.on rect{stroke:var(--red);stroke-width:2.6;fill:color-mix(in srgb,var(--red) 12%,var(--bg))}
+.nm{font:700 14px 'Instrument Sans',sans-serif;fill:var(--ink);text-anchor:middle}
+.tc{font:12px 'Instrument Sans',sans-serif;fill:var(--mute);text-anchor:middle}
+.el,.zh{font:12px 'Instrument Sans',sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.zh{font-weight:700;fill:var(--ink);font-size:13px}
+.zone{fill:none;stroke:var(--mute);stroke-dasharray:2 4}
+.oband{fill:var(--panel);stroke:var(--line)}
+.obox{fill:var(--bg);stroke:var(--mute)}
+#tok{fill:var(--red);stroke:var(--bg);stroke-width:3}
+#tok.bad{fill:var(--ink);stroke:var(--red);stroke-width:3}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:22px;height:12px;border:1.5px solid var(--ink);border-radius:3px;vertical-align:-1px;margin-right:6px}
+.legend .l2{border-width:2.5px}.legend .l3{background:var(--panel)}.legend .l4{border:0;height:3px;background:var(--red);vertical-align:3px}.legend .l5{border-style:dotted;border-color:var(--mute)}
+.state{display:grid;gap:12px}
+.pane{border:1px solid var(--line);border-radius:8px;padding:12px}
+.pane h3{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.pane h3 span{font-weight:400;color:var(--mute);font-size:13px}
+ol.steps{margin:0;padding-left:22px;font-size:14px;color:var(--mute)}
+ol.steps li{margin:2px 0}
+ol.steps li.cur{color:var(--ink);font-weight:600}
+ol.steps li.done{color:var(--ink)}
+.lib{columns:2 140px;column-gap:8px}
+.card{break-inside:avoid;margin:0 0 8px;border:1px solid var(--line);border-radius:6px;padding:8px;font-size:13px;line-height:1.35;background:var(--bg)}
+.card b{display:block;font-size:13.5px}
+.card p{margin:4px 0;color:var(--mute);font-size:13px}
+.card.hot{border-color:var(--red)}
+.bd{display:inline-block;font-size:12px;padding:0 6px;border-radius:4px;border:1px solid var(--line);white-space:nowrap}
+.bd.busy{color:var(--redt);border-color:var(--red)}
+.bd.fail{background:var(--red);border-color:var(--red);color:#fff}
+.mini{width:100%;border-collapse:collapse;font-size:13px}
+.mini td,.mini th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left}
+.mini td.n,.mini th.n{text-align:right;font-variant-numeric:tabular-nums}
+.mini tr.off td{color:var(--mute)}
+.kv{font-size:13px;margin:0;padding-left:18px}
+.chat{font-size:14px}
+.chat .q{font-weight:600;margin:6px 0 2px}
+.chat .a{margin:0 0 4px}
+.chat .c{font-size:12.5px;color:var(--mute)}
+.chat .stale{color:var(--redt);font-weight:600}
+ul.inv{list-style:none;margin:0;padding:0;font-size:14px}
+ul.inv li{display:flex;gap:8px;align-items:baseline;padding:3px 0}
+ul.inv i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--ink);display:inline-block}
+ul.inv li.br{color:var(--redt);font-weight:600}
+ul.inv li.br i{background:var(--red)}
+table.t{width:100%;border-collapse:collapse;font-size:14.5px}
+table.t th{text-align:left;font-weight:700;border-bottom:2px solid var(--ink);padding:8px 8px 6px;vertical-align:bottom}
+table.t td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+table.t td.n,table.t th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.t tfoot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
+.wide{min-width:900px}
+.v{white-space:nowrap;font-weight:600}
+.v.c{color:var(--redt)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.alt{background:var(--panel)}
+ul.crit{padding-left:20px;max-width:80ch}
+ul.crit li{margin:0 0 10px}
+.note{font-size:13px;color:var(--mute)}
+.src a{color:var(--ink)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;text-align:right;border:0}.stack td::before{content:attr(data-l);font-weight:600;text-align:left}.cap{font-size:17px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band top"><div class="wrap head">
+  <div>
+    <h1>The knowledge base on Amazon Bedrock, end to end</h1>
+    <p class="lead">Bedrock Knowledge Bases does the parsing, embeddings and hybrid search. Our code owns versions: a saved edit goes live with one switch in DynamoDB, and chat never quotes a deleted version. Every request enters through CloudFront and AWS WAF. Pick a scenario to watch a request move through the AWS services.</p>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b>19</b><span>AWS services, all managed</span></div>
+    <div class="kpi"><b>12 weeks</b><span>to go-live, about 28 person-weeks</span></div>
+    <div class="kpi"><b>$160–680</b><span>a month to run, approximate</span></div>
+    <div class="kpi" id="kInv"><b>6 of 6</b><span>design checks holding now</span></div>
+  </div>
+</div></header>
+<nav class="links scroll" aria-label="Sections"><a href="#emulator">Live emulator</a><a href="#services">Every service</a><a href="#effort">Effort</a><a href="#network">Security and environments</a><a href="#validation">Validation</a><a href="#decisions">Decisions</a><a href="#critique">Self-critique</a></nav>
+
+<section id="emulator" class="band"><div class="wrap">
+  <div class="bar" id="scen" role="group" aria-label="Scenarios">
+    <button class="pri" id="tour">Play the full story</button>
+    <button data-s="open">Open the app</button>
+    <button data-s="ask">Ask a question</button>
+    <button data-s="edit">Edit and replace</button>
+    <button data-s="upload">Upload a file</button>
+    <button data-s="del">Delete a file</button>
+    <button data-s="fail">Edit fails</button>
+    <button data-s="conflict">Two people edit</button>
+  </div>
+  <div class="bar">
+    <button id="run">Play</button>
+    <button id="step">Next step</button>
+    <button id="reset">Reset</button>
+    <label class="sw" for="spd">Speed <select id="spd"><option value="0.5">Slow</option><option value="1" selected>Normal</option><option value="2">Fast</option></select></label>
+    <label class="sw" for="brk"><input type="checkbox" id="brk"> Break it: skip the cache flush and the generation counter</label>
+  </div>
+  <p class="cap" id="cap" aria-live="polite">Press <b>Play the full story</b>, or pick one scenario. Each step lights the AWS services it uses and updates the live state on the right.</p>
+  <div class="emu">
+    <figure style="margin:0">
+      <div class="scroll"><svg id="arch" viewBox="0 0 960 830" role="img" aria-label="AWS architecture: browser, Cognito, CloudFront with WAF as the single entry, S3 web-app bucket, API Gateway, Lambda, DynamoDB, Step Functions, EventBridge, S3 documents bucket, Bedrock models, Bedrock Knowledge Base, Aurora PostgreSQL, and operations services"></svg></div>
+      <div class="legend"><span><i></i>AWS service</span><span><i class="l2"></i>Amazon Bedrock</span><span><i class="l3"></i>Stores data</span><span><i class="l5"></i>Private network (VPC)</span><span><i class="l4"></i>Active path</span></div>
+    </figure>
+    <aside class="state">
+      <div class="pane"><h3 id="scName">Steps</h3><ol class="steps" id="steps"><li>Pick a scenario to see its steps.</li></ol></div>
+      <div class="pane"><h3>Design checks <span>re-run after every step</span></h3><ul class="inv" id="inv"></ul></div>
+      <div class="pane"><h3>Library <span>staggered view</span></h3><div class="lib" id="lib"></div></div>
+      <div class="pane"><h3>Aurora vector store <span>filled by the Knowledge Base</span></h3><table class="mini" id="pg"></table></div>
+      <div class="pane two" style="gap:12px"><div><h3>DynamoDB</h3><ul class="kv" id="rd"></ul></div><div><h3>S3 documents</h3><ul class="kv" id="fs"></ul></div></div>
+      <div class="pane"><h3>Chat <span>latest answers</span></h3><div class="chat" id="chat"><p class="note">No questions yet.</p></div></div>
+    </aside>
+  </div>
+  <p class="note" style="margin-top:12px">The emulator runs a scripted model of this design with sample documents. It shows the intended behaviour, not measured AWS performance.</p>
+</div></section>
+
+<section id="services" class="band alt"><div class="wrap">
+  <h2>Nineteen managed AWS services, no servers to run</h2>
+  <p>Every service the application uses, what it does and its launch size for about 50 users and 2,000 documents. The rows also list React and GitHub Actions, which are not AWS services. Monthly prices are approximate, from memory, and not checked against the current AWS price list.</p>
+  <div class="scroll"><table class="t wide">
+    <thead><tr><th>Layer</th><th>Job</th><th>Service</th><th>What it does here</th><th>Launch size</th><th class="n">$ / month</th></tr></thead>
+    <tbody id="svc"></tbody>
+    <tfoot><tr><td colspan="5">Total</td><td class="n">160–680</td></tr></tfoot>
+  </table></div>
+  <p class="note" style="margin-top:10px">Biggest swing: the vector store. OpenSearch Serverless costs about $175–350 a month in place of Aurora's $90–360. S3 Vectors costs only a few dollars but has no hybrid search.</p>
+</div></section>
+
+<section id="effort" class="band"><div class="wrap two">
+  <div>
+    <h2>About 28 person-weeks, including the security fixes</h2>
+    <p>Bedrock removes the retrieval code we would otherwise write and run: chunking, embeddings, the vector index and hybrid search. That time goes to AWS infrastructure as code, the version-switch workflow, WebSocket streaming and the single guarded entry point instead.</p>
+    <p class="note">Same team as the plan: 1 backend/AWS engineer, 1 frontend engineer, 0.5 QA, part-time UX, DevOps and PM. DevOps owns the CDK foundation so the backend work fits in 12 weeks. Rates still to be agreed.</p>
+  </div>
+  <table class="t stack">
+    <thead><tr><th>Workstream</th><th class="n">Person-weeks</th></tr></thead>
+    <tbody id="eff"></tbody>
+    <tfoot><tr><td>Total</td><td class="n">27.5</td></tr></tfoot>
+  </table>
+</div></section>
+
+<section id="network" class="band alt"><div class="wrap two">
+  <div>
+    <h2>Every request goes through CloudFront and WAF, except signed uploads</h2>
+    <ul class="crit">
+      <li><b>One entry, behind AWS WAF:</b> CloudFront serves the web app and routes <code>/api</code> and <code>/ws</code> to API Gateway. WAF cannot attach to HTTP or WebSocket APIs, so it sits on CloudFront. The API Gateway endpoints stay public, so the authorizers also require a secret header that only CloudFront adds.</li>
+      <li><b>Sign-in:</b> Cognito's managed login has its own WAF web ACL. The HTTP API checks the Cognito token on every call with a JWT authorizer. The WebSocket API checks it once, when the connection opens, with a Lambda authorizer; the browser passes the token as a query parameter.</li>
+      <li><b>Uploads go straight to S3:</b> a short-lived presigned POST limited to 50 MB and the allowed file types. GuardDuty Malware Protection scans each file before the workflow ingests it. The server, not the browser, writes the file's metadata.</li>
+      <li><b>Two buckets:</b> the web-app bucket is reachable only through CloudFront (Origin Access Control). The documents bucket is private, with Block Public Access and SSE-KMS.</li>
+      <li><b>Private (VPC):</b> Aurora PostgreSQL sits in private subnets in two Availability Zones. The Knowledge Base reaches it through the RDS Data API with credentials from Secrets Manager.</li>
+      <li><b>No NAT gateway:</b> Lambda functions run outside the VPC and reach Bedrock, S3 and DynamoDB with IAM permissions.</li>
+      <li><b>No API keys:</b> every call uses IAM roles with least privilege, one role per Lambda function.</li>
+      <li><b>Data residency is a decision, not a default.</b> S3, DynamoDB and Aurora stay in the chosen region, encrypted with KMS keys. Some Claude models on Bedrock run only through cross-region inference profiles, so the region and profile are fixed in week 1. Bedrock invocation logs keep metadata only. Bedrock Guardrails screen prompts and mask personal data.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>One AWS account per environment</h2>
+    <table class="t stack">
+      <thead><tr><th>Environment</th><th>Runs on</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>Dev</td><td>Own AWS account, smallest sizes, one Aurora AZ</td><td>Daily development; CDK deploys from branches</td></tr>
+        <tr><td>Staging</td><td>Own AWS account</td><td>Every merge deploys here; demos and UAT</td></tr>
+        <tr><td>Production</td><td>Own AWS account, sizes in the table, Aurora in two AZs</td><td>Deploys after approval; backups on</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:10px">GitHub Actions runs tests, a Bedrock retrieval evaluation, the "edit canary" (change a fact, ask, expect the new fact) and a bypass test (a direct call to API Gateway must fail) before each deploy. AWS CDK defines every resource, so environments match.</p>
+  </div>
+</div></section>
+
+<section id="validation" class="band"><div class="wrap">
+  <h2>Every requirement maps to an AWS service and a scenario that proves it</h2>
+  <p>Twelve of sixteen checks pass outright. Four depend on a condition: measuring Bedrock ingestion speed, confirming Aurora hybrid search, the region and inference profile, and backup retention.</p>
+  <div class="scroll"><table class="t stack">
+    <thead><tr><th>Requirement</th><th>How the design meets it</th><th>Shown by</th><th>Verdict</th></tr></thead>
+    <tbody id="val"></tbody>
+  </table></div>
+  <h2 style="margin-top:36px">The numbers behind the targets</h2>
+  <div class="scroll"><table class="t stack">
+    <thead><tr><th>Check</th><th>Working</th><th class="n">Result</th><th class="n">Target</th><th>Verdict</th></tr></thead>
+    <tbody id="num"></tbody>
+  </table></div>
+  <p class="note src" style="margin-top:10px">Checked against AWS on 4 Dec 2026: <a href="https://aws.amazon.com/about-aws/whats-new/2025/04/amazon-bedrock-knowledge-bases-hybrid-search-aurora-postgresql-mongo-db-atlas-vector-stores/">hybrid search for Aurora PostgreSQL</a>, <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-bedrock-kb.html">S3 Vectors is semantic-only</a>, <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-direct-ingestion.html">direct ingestion</a> and <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/kb-direct-ingestion-delete.html">direct deletion</a>. Still to confirm against current AWS documentation: WAF support for HTTP and WebSocket APIs, WebSocket authorization at connect only, and the inference profile for the chosen Claude model. Latencies are typical ranges, to be measured in the week-1 spike.</p>
+</div></section>
+
+<section id="decisions" class="band alt"><div class="wrap">
+  <h2>Eleven choices, each with the alternative it beat</h2>
+  <div class="scroll"><table class="t stack">
+    <thead><tr><th>Decision</th><th>Chosen</th><th>Alternatives</th><th>Why</th></tr></thead>
+    <tbody id="dec"></tbody>
+  </table></div>
+</div></section>
+
+<section id="critique" class="band"><div class="wrap">
+  <h2>Self-critique: where this design and this page may be wrong</h2>
+  <ul class="crit">
+    <li><b>The plan document is now out of date.</b> It describes Gemini, FastAPI and self-managed pgvector. Its architecture, data model, API list and costs need rewriting for Bedrock before the client signs anything.</li>
+    <li><b>Most of the current code is retired.</b> Chunking, embeddings, FAISS, BM25 and RRF are replaced by the Knowledge Base. There is less code to maintain, but less control: chunking is limited to Bedrock's strategies or a custom Lambda, and hybrid scoring cannot be tuned like RRF's k.</li>
+    <li><b>The emulator's checks caught three gaps in my first version of this flow,</b> now fixed. Between the version switch and the cache flush, cached answers still pointed at the old version. An uploaded file was briefly not linked to its record. A document showed Deleting before retrieval actually filtered it out.</li>
+    <li><b>An architecture review on 7 Dec 2026 found eight more, now fixed in this version.</b> API calls bypassed WAF. Two edits made within the indexing window could both pass. Uploads did not refresh cached answers. Nothing pushed status to the browser. S3 events were not deduplicated. One S3 block hid two buckets that need different access. Aurora's Data API and second AZ were missing. Data residency was assumed, not decided.</li>
+    <li><b>The version switch is our design, not an AWS feature.</b> Both versions sit in the vector store for a short time, and the Lambda filters retrieval to the active one. Old chunks could crowd out results if clean-up fails, so it asks for 20 results and an alarm watches for stale chunks.</li>
+    <li><b>The 60-second edit target is unproven.</b> Managed ingestion time depends on the parser and file size, and the malware scan now adds a step before ingestion. A week-1 spike must time one 50-page edit; if it is too slow, the target moves or we chunk and embed in our own Lambda.</li>
+    <li><b>AWS sources disagree on Aurora hybrid search.</b> The 2025 announcement says it is supported; an older API reference says HYBRID is OpenSearch-only. If the spike shows semantic-only, the fallback is OpenSearch Serverless at about $175–350 a month in place of Aurora.</li>
+    <li><b>WebSocket streaming adds moving parts:</b> a connection table, reconnects, the 10-minute idle and 2-hour connection limits, and authorization only at connect. The ECS Fargate option with server-sent events avoids it for about $40–80 more a month.</li>
+    <li><b>The first-token target is tight.</b> The sum of typical latencies reaches 3.3 s against a 3 s target, so the chat function is kept warm and the load test decides.</li>
+    <li><b>Lock-in and region.</b> The design is AWS-only. Bedrock models, rerank models, Knowledge Bases and Aurora hybrid search differ by region and must all exist in the client's chosen one.</li>
+    <li><b>Prices and quotas are unverified,</b> and the emulator is scripted: it proves the logic of the edit, delete and failure paths, not their speed. The fixes added about 1 person-week and, in production, an Aurora reader.</li>
+  </ul>
+  <p class="note">Sample documents and answers in the emulator are invented for illustration.</p>
+</div></section>
+
+<script>
+{
+const SVC=[
+['Client','Web app','React + TypeScript (Masonic grid)','Staggered library, viewer, editor, chat','In the browser','0'],
+['Edge','Single entry + CDN','Amazon CloudFront + S3 web-app bucket','Serves the app; routes /api and /ws to API Gateway; Origin Access Control on the bucket','Under 10 GB a month','1–10'],
+['Edge','Firewall','AWS WAF','Managed rule sets on CloudFront and the Cognito user pool','2 web ACLs','10–25'],
+['Identity','Sign-in','Amazon Cognito','User pool federated to Entra ID (SAML or OIDC) or Google; groups become roles','Under 100 users','0–15'],
+['App','API','Amazon API Gateway','HTTP API with a JWT authorizer; WebSocket API with a Lambda authorizer at connect; both behind CloudFront','Pay per call','1–10'],
+['App','Business logic','AWS Lambda (Python)','Separate functions for documents, presign, chat, authorizer and notify, one IAM role each; chat kept warm','Pay per call','0–20'],
+['App','Ingestion workflow','AWS Step Functions + Amazon EventBridge','EventBridge rule on file keys starts one run per document version; ingest, wait, switch, clean up, retry, notify','Pay per run','0–5'],
+['Data','App state','Amazon DynamoDB (on-demand)','Documents with latest and active version, generation counter, chats, answer cache with TTL, WebSocket connections, audit','Pay per request','2–15'],
+['Data','Document files','Amazon S3 documents bucket','Original files plus server-written &lt;file&gt;.metadata.json (document id, version); private, SSE-KMS','About 50 GB','1–5'],
+['Data','Upload scanning','Amazon GuardDuty Malware Protection for S3','Scans each uploaded file before ingestion','About 50 GB','1–5'],
+['Bedrock','Knowledge base','Amazon Bedrock Knowledge Bases','Parsing, chunking, Titan Text Embeddings V2, Retrieve API','Pay per token','0–5'],
+['Bedrock','Vector store','Aurora PostgreSQL Serverless v2 + pgvector','Vectors and hybrid (vector + keyword) search; reached through the RDS Data API','Writer + reader in 2 AZs, 0.5–2 ACU each','90–360'],
+['Bedrock','Answers + reranking','Claude via Bedrock Converse; Bedrock Rerank','Writes cited answers; reorders retrieved chunks; region and inference profile fixed in week 1','About 5,000 questions','40–130'],
+['Bedrock','Safety','Amazon Bedrock Guardrails','Blocks prompt attacks, masks personal data','Pay per check','5–20'],
+['Ops','Encryption','AWS KMS + AWS Secrets Manager','Keys for S3, DynamoDB, Aurora; Aurora credentials for the Knowledge Base','3 keys','1–5'],
+['Ops','Monitoring','Amazon CloudWatch + AWS X-Ray','Logs, metrics, alarms, traces; Bedrock invocation logs keep metadata only','Basic','5–30'],
+['Ops','Audit','AWS CloudTrail','Who changed what in the account','Management events','0–5'],
+['Ops','CI/CD + IaC','GitHub Actions + AWS CDK','Build, test, deploy every resource from code','Free tier','0'],
+['Ops','Backups','AWS Backup, DynamoDB PITR, Aurora snapshots','Point-in-time restore; retention set to the agreed deletion window','Small','3–15']];
+document.getElementById('svc').innerHTML=SVC.map(r=>'<tr>'+r.map((c,i)=>`<td${i===5?' class="n"':''}>${i===2?'<b>'+c+'</b>':c}</td>`).join('')+'</tr>').join('');
+
+const EFF=[['Discovery, wireframes, ingestion-speed spike',2.5],['AWS foundation in CDK: accounts, network, Cognito, WAF (DevOps)',2.5],['API Lambdas and DynamoDB model',2.5],['Ingestion workflow, EventBridge and version switch',2.5],['Chat: retrieve, filter, rerank, stream, cache',2],['Frontend: library, upload, viewer, editor, chat',7],['SSO, roles and authorizers',1],['Security hardening: single entry, upload scanning, bypass test',1],['Testing, Bedrock evaluation, load test',3],['Contingency (15%)',3.5]];
+document.getElementById('eff').innerHTML=EFF.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td></tr>`).join('');
+
+const VAL=[
+['Upload PDF, DOCX, TXT, MD','Presigned POST to the documents bucket; GuardDuty scan; EventBridge starts direct ingestion','Upload a file',1],
+['Status on every document','Status in DynamoDB; the notify function pushes it to every open WebSocket connection','Upload, Edit',1],
+['Staggered library view','React masonry grid over the library API','Open the app',1],
+['Edit, then old version deleted','New S3 key per version; one conditional write switches; old vectors and file deleted','Edit and replace; checks 1–4, 6',1],
+['Chat only uses the new version','Retrieved chunks filtered to the active version before the model sees them','Ask after Edit',1],
+['Uploads and deletes refresh answers','Cache key includes a knowledge-base generation counter that every switch, upload and delete moves','Upload, then Ask; check 3',1],
+['Delete a document','Marked deleted (instantly filtered), then removed from Knowledge Base, S3 and cache','Delete a file; check 5',1],
+['Chat with citations','Bedrock Retrieve (hybrid), Rerank, then Claude via Converse with guardrails','Ask a question',1],
+['No lost work when two people edit','Conditional write on the latest saved version, so a stale copy gets 409 even while the first edit is still indexing','Two people edit',1],
+['A failed edit breaks nothing','Step Functions retries, then marks Failed and removes partial vectors; old version stays active','Edit fails',1],
+['Sign-in and roles','Cognito federated SSO; JWT authorizer on HTTP, Lambda authorizer at WebSocket connect','Open the app',1],
+['All traffic filtered','CloudFront is the single entry with WAF; WAF on Cognito login; uploads signed and scanned','Open the app, Upload',1],
+['Edit visible in chat within 60 s','Direct ingestion of one document, not a full sync','Numbers table',0,'Spike measures it'],
+['Hybrid search quality','Aurora hybrid search plus reranking','Numbers table',0,'Hybrid confirmed in spike'],
+['Deleted means gone','Vectors, file, cache and records removed; invocation logs keep metadata only','Delete a file',0,'Backups kept only for the agreed window'],
+['All services in one region','Bedrock, Knowledge Bases, Claude, Rerank, Aurora hybrid','–',0,'Region and inference profile chosen to match']];
+document.getElementById('val').innerHTML=VAL.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td class="v${r[3]?'':' c'}">${r[3]?'Met':'Met if: '+r[4]}</td></tr>`).join('');
+
+const NUM=[
+['Edit to chat, 50-page file','Event 1–2 s + malware scan + managed parse, chunk, embed (unmeasured) + switch under 1 s + clean-up after','30–90 s, estimate','60 s','Measure'],
+['Vectors at 10,000 documents','280,000 chunks × 1,024 dims (Titan V2) × 4 bytes, index about 2×','2.3 GB','Aurora 2–4 ACU','Pass'],
+['First answer token','Warm Lambda + cache read under 0.05 s + Retrieve 0.3–1 s + rerank 0.2–0.5 s + guardrail 0.1–0.3 s + Claude start 0.5–1.5 s','1.1–3.3 s','3 s','At risk; load test'],
+['Upload size','API Gateway caps requests at 10 MB, so files go to S3 with a presigned POST capped at 50 MB','50 MB','50 MB','Pass'],
+['Ingestion calls','Up to 25 documents per direct-ingest call; never run beside a full sync','1 per edit','No clashes','Pass by design'],
+['Duplicate S3 events','File and metadata each raise an event; the rule matches file keys; the run is keyed on document and version','1 run per save','1','Pass by design'],
+['Peak load vs quotas','50 users × 1 question a minute','0.8 per s','Account quotas','Check']];
+document.getElementById('num').innerHTML=NUM.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="n">${r[2]}</td><td class="n">${r[3]}</td><td class="v${r[4].startsWith('Pass')?'':' c'}">${r[4]}</td></tr>`).join('');
+
+const DEC=[
+['Retrieval engine','Bedrock Knowledge Bases','Custom pipeline (today\'s code), Amazon Kendra','Managed parsing, chunking and embeddings; less code to run'],
+['Vector store','Aurora PostgreSQL Serverless v2','OpenSearch Serverless, S3 Vectors','Hybrid search at a lower monthly floor; S3 Vectors has no hybrid'],
+['Edge and firewall','CloudFront in front of the app and both APIs, WAF on CloudFront','API Gateway exposed directly; REST API with WAF','HTTP and WebSocket APIs cannot take WAF; one entry point, one rule set'],
+['Query path','Retrieve + Converse','RetrieveAndGenerate','Lets us filter to the active version, which changes with every edit, and cache answers'],
+['Versioning','New S3 key per version + active pointer in DynamoDB','Overwrite the same key and re-sync','One conditional write is an atomic switch; overwrite leaves a gap'],
+['Edit conflicts','Conditional write on the latest saved version','Check the active version only','The active version lags ingestion by up to a minute; the latest version closes that window'],
+['Answer cache key','Question + knowledge-base generation counter','Question + one document\'s version','Any switch, upload or delete moves the counter, so no answer outlives the content'],
+['Ingestion','Direct ingestion from Step Functions, started by EventBridge','StartIngestionJob full sync; S3 notifications straight to Lambda','Per document and faster; the rule drops metadata events; full sync only for repair'],
+['Compute','Lambda + API Gateway','ECS Fargate + load balancer','Pennies at 50 users; Fargate if WebSocket streaming proves awkward'],
+['App state and cache','DynamoDB','Tables in the Aurora cluster, ElastiCache','Serverless, TTL expiry for the cache; Aurora stays owned by the Knowledge Base'],
+['Answer model','Claude via Bedrock','Amazon Nova, other Bedrock models','Answer quality with citations; one setting to swap; region and inference profile decided in week 1']];
+document.getElementById('dec').innerHTML=DEC.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
+
+/* ---------- diagram ---------- */
+const N={
+ B:[110,110,'Web app','React in the browser',''],
+ S:[110,250,'Amazon Cognito','SSO: Entra ID, Google',''],
+ C:[330,110,'CloudFront + WAF','App, /api and /ws',''],
+ L:[330,250,'API Gateway','HTTP + WebSocket APIs',''],
+ H:[550,110,'S3 web-app bucket','Static files, OAC','data'],
+ A:[550,250,'Lambda functions','API, presign, chat, notify',''],
+ R:[550,390,'DynamoDB','Versions, cache, sockets','data'],
+ W:[550,530,'Step Functions','Ingest, switch, clean up',''],
+ E:[550,670,'EventBridge','Rule on file keys',''],
+ G:[830,250,'Bedrock models','Claude, rerank, guardrails','ai'],
+ V:[830,390,'Aurora PostgreSQL','pgvector, hybrid, 2 AZs','data'],
+ K:[830,530,'Bedrock Knowledge Base','Parse, chunk, Titan embed','ai'],
+ O:[830,670,'S3 documents bucket','Files, metadata, scanned','data']};
+const E={
+ bc:['M200 110H240','HTTPS',220,101,'middle'],
+ ch:['M420 110H460','app',440,101,'middle'],
+ cl:['M330 140V220','/api, /ws',338,185,'start'],
+ bs:['M110 140V220','sign in',118,185,'start'],
+ sl:['M200 250H240','JWT',220,241,'middle'],
+ la:['M420 250H460','calls',440,241,'middle'],
+ ag:['M640 242H740','answers',690,234,'middle'],
+ ak:['M640 262H660V506H740','retrieve, delete',668,458,'start'],
+ ar:['M550 280V360','state, cache',558,325,'start'],
+ ao:['M550 220V172H940V670H920','write version, presign',745,164,'middle'],
+ bo:['M20 110H8V728H830V700','presigned upload, up to 50 MB',420,720,'middle'],
+ oe:['M740 670H640','events',690,661,'middle'],
+ ew:['M550 640V560','start',558,605,'start'],
+ wr:['M550 500V420','status, switch',542,465,'end'],
+ wl:['M460 530H400V280','status push',392,410,'end'],
+ wk:['M640 530H740','ingest, delete',690,548,'middle'],
+ wo:['M620 560V600H700V655H740','metadata, deletes',708,630,'start'],
+ kv:['M830 500V420','vectors',838,458,'start'],
+ ko:['M830 560V640','reads files',838,605,'start']};
+const svg=document.getElementById('arch');
+const cols=[[110,'People'],[330,'Edge'],[550,'Application'],[830,'Amazon Bedrock and data']];
+const ops=[[200,'CI/CD','GitHub + CDK'],[370,'Monitoring','CloudWatch, X-Ray'],[540,'Audit','CloudTrail'],[710,'Keys, secrets','KMS, Secrets Manager'],[875,'Backups','AWS Backup, PITR']];
+svg.innerHTML='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>'
++cols.map(c=>`<text class="zh" x="${c[0]}" y="45" text-anchor="middle">${c[1]}</text>`).join('')
++'<rect class="zone" x="728" y="350" width="204" height="86" rx="10"/><text class="el" x="926" y="432" text-anchor="end">VPC</text>'
++Object.entries(E).map(([k,e])=>`<path id="e-${k}" class="ed" d="${e[0]}" marker-end="url(#ah)"/>`).join('')
++Object.entries(E).map(([k,e])=>`<text class="el" x="${e[2]}" y="${e[3]}" text-anchor="${e[4]}">${e[1]}</text>`).join('')
++'<text class="el" x="838" y="472">over Data API</text>'
++'<rect class="oband" x="10" y="744" width="940" height="74" rx="8"/><text class="zh" x="24" y="786">Operations</text>'
++ops.map(o=>`<rect class="obox" x="${o[0]-75}" y="758" width="150" height="46" rx="6"/><text class="nm" x="${o[0]}" y="778">${o[1]}</text><text class="tc" x="${o[0]}" y="795">${o[2]}</text>`).join('')
++Object.entries(N).map(([k,n])=>`<g class="nd ${n[4]}" id="n-${k}"><rect x="${n[0]-90}" y="${n[1]-30}" width="180" height="60" rx="8"/><text class="nm" x="${n[0]}" y="${n[1]-4}">${n[2]}</text><text class="tc" x="${n[0]}" y="${n[1]+15}">${n[3]}</text></g>`).join('')
++'<circle id="tok" r="8" cx="110" cy="110" opacity="0"/>';
+const tok=document.getElementById('tok');
+
+/* ---------- model: a = chunk can reach answers (its version is the active one); gen = knowledge-base generation counter ---------- */
+const init=()=>({docs:[
+ {id:'leave',t:'Leave policy.pdf',s:'Annual leave, sick leave and carry-over rules for all staff in every office.',live:1,st:'Ready'},
+ {id:'onb',t:'Onboarding guide.docx',s:'First-week checklist, accounts, equipment and who to ask.',live:1,st:'Ready'},
+ {id:'sec',t:'IT security standard.pdf',s:'Passwords, device encryption, phishing reports and quarterly access reviews for every system.',live:1,st:'Ready'},
+ {id:'exp',t:'Expense rules.md',s:'Limits and receipts.',live:1,st:'Ready'},
+ {id:'hol',t:'Holiday calendar 2027.pdf',s:'Public holidays by office.',live:1,st:'Ready'}],
+ ch:[{d:'leave',v:1,n:58,a:1},{d:'onb',v:1,n:90,a:1},{d:'sec',v:1,n:121,a:1},{d:'exp',v:1,n:25,a:1},{d:'hol',v:1,n:12,a:1}],
+ files:['leave@1','onb@1','sec@1','exp@1','hol@1'],cache:[],q:0,chat:[],gone:[],gen:1});
+let S=init();
+const doc=id=>S.docs.find(d=>d.id===id);
+const days=v=>15+5*v;
+const st=(c,h,n,fx,bad)=>({c,h,n,fx,bad});
+const NEWF=[['travel','Travel policy.pdf','Booking rules, daily allowances and approval steps for business travel.',44],['wfh','Remote work guidelines.docx','Who can work from home, equipment and security rules.',33],['proc','Procurement process.pdf','Quotes, approval limits and preferred suppliers.',51]];
+const Q='How many days of annual leave do I get?';
+const IN=[['bc'],['cl'],['la']],INN=['B','C','L','A'];
+const OUT=[['la',1],['cl',1],['bc',1]],OUTN=['A','L','C','B'];
+const PUSH=[['wl'],['cl',1],['bc',1]],PUSHN=['W','L','C','B'];
+const reply=(t,fx)=>st(t,OUT,OUTN,fx);
+const notify=(t,fx)=>st(t,PUSH,PUSHN,fx);
+const SC={
+open(){return{name:'Open the app',steps:[
+ st('The browser loads the web app through CloudFront. AWS WAF screens the request, and CloudFront fetches the files from the private web-app bucket.',[['bc'],['ch'],['ch',1],['bc',1]],['B','C','H']),
+ st('You sign in with your company account. Cognito passes you to Entra ID or Google, then returns a short-lived token with your role.',[['bs'],['bs',1]],['B','S']),
+ st('The app opens a WebSocket through CloudFront and asks for the library. API Gateway checks the Cognito token (a JWT authorizer for HTTP, a Lambda authorizer when the WebSocket connects), then calls a Lambda function.',[['bc'],['cl'],['sl'],['la']],['B','C','S','L','A']),
+ st('The Lambda reads the document list, versions and statuses from DynamoDB, and stores your connection id so status updates can reach you.',[['ar'],['ar',1]],['A','R']),
+ reply('The library appears as a staggered grid of cards, each with its version and status.')]}},
+ask(){const d=doc('leave');const key=S.brk?Q:Q+'|'+S.gen;const hit=S.cache.find(c=>c.k===key);
+ if(hit){const stale=!d||hit.v!==d.live||hit.g!==S.gen;
+  const why=!d?'Leave policy has been deleted.':hit.v!==d.live?'The document now says '+days(d.live)+' days.':'The knowledge base has changed since (an upload or delete), and this key ignores that.';
+  return{name:'Ask a question (cached)',steps:[
+  st('You ask: “'+Q+'” It travels through CloudFront and the WebSocket to a Lambda function.',IN,INN),
+  st(stale?'DynamoDB still holds this answer from before the change, because break mode keys the cache on the question alone.':'The same question at the same knowledge-base generation is in the DynamoDB answer cache, so Bedrock is not called.',[['ar'],['ar',1]],['A','R'],null,stale),
+  st(stale?'The browser shows a stale answer from version '+hit.v+'. '+why+' The generation counter in the cache key prevents this.':'The cached answer comes back in milliseconds, citing the live version.',OUT,OUTN,()=>S.chat.push({q:Q,a:hit.a,c:hit.c,stale}),stale)]}}
+ const v=d?d.live:0;const a=d?days(v)+' days a year, plus up to 5 days carried over.':'I can\'t find that in the knowledge base.';const c=d?'Leave policy.pdf · v'+v+' · page 3':'No source';
+ return{name:'Ask a question',steps:[
+  st('You ask: “'+Q+'” It travels through CloudFront and the WebSocket to a Lambda function.',IN,INN),
+  st('The Lambda checks the answer cache under the current generation counter and reads which version of each document is active. No cached answer.',[['ar'],['ar',1]],['A','R']),
+  st('The Lambda calls the Knowledge Base Retrieve API. Bedrock embeds the question with Titan and runs hybrid search in Aurora, returning 20 chunks with their metadata.',[['ak'],['kv'],['kv',1],['ak',1]],['A','K','V']),
+  st('The Lambda drops any chunk whose version is not active, then Bedrock Rerank orders the rest. The best 5 are all from Leave policy version '+v+'.',[['ag'],['ag',1]],['A','G']),
+  st('Claude, through the Converse API with Guardrails in the region and inference profile chosen for the client, writes the answer from those 5 chunks and cites document and page.',[['ag'],['ag',1]],['A','G']),
+  st('The Lambda stores the answer in DynamoDB under the question and generation counter, with a 1-hour expiry that every read checks.',[['ar']],['A','R'],()=>{if(d)S.cache.push({k:key,d:'leave',v,a,c,g:S.gen})}),
+  st('The answer streams back over the WebSocket: “'+a+'”',OUT,OUTN,()=>S.chat.push({q:Q,a,c}))]}},
+edit(){return editFlow(false)},
+fail(){return editFlow(true)},
+upload(){const f=NEWF.find(x=>!doc(x[0]));if(!f)return null;const [id,t,s,n]=f;return{name:'Upload a file',steps:[
+ st('You drop '+t+' on the library. The browser asks the API for an upload link.',IN,INN,()=>{S.docs.unshift({id,t,s,live:0,pend:1,st:'Uploading'});S.gone=S.gone.filter(g=>g!==id)}),
+ st('The Lambda records the document in DynamoDB and returns a presigned POST, limited to 50 MB and the allowed file types.',[['ar'],['ar',1]].concat(OUT),['A','R','L','C','B']),
+ st('The browser posts the file straight to the documents bucket. GuardDuty scans it for malware.',[['bo']],['B','O'],()=>S.files.push(id+'@1')),
+ st('S3 raises an event. The EventBridge rule matches file keys only and starts one workflow for this document and version. The card shows Indexing.',[['oe'],['ew']],['O','E','W'],()=>{doc(id).st='Indexing';doc(id).pend=1;S.q++}),
+ st('Step Functions checks the scan result, writes the file\'s metadata.json (document id, version), then calls IngestKnowledgeBaseDocuments for this one file.',[['wo'],['wk']],['W','O','K']),
+ st('The Knowledge Base reads the file, parses it, makes '+n+' chunks, embeds them with Titan and writes the vectors to Aurora.',[['ko'],['ko',1],['kv']],['K','O','V'],()=>S.ch.push({d:id,v:1,n,a:0})),
+ st('The workflow waits for the ingest to finish, then marks version 1 active in DynamoDB and moves the generation counter. It can now be searched and quoted.',[['wk',1],['wr']],['W','K','R'],()=>{const x=doc(id);x.live=1;x.pend=0;S.ch.find(c=>c.d===id).a=1;S.q--;S.gen++}),
+ notify('The notify function pushes Ready to every open WebSocket connection, and the card updates for every user.',()=>doc(id).st='Ready')]}},
+del(){const d=doc('hol')||S.docs.at(-1);if(!d)return null;const n=S.ch.filter(c=>c.d===d.id).reduce((a,c)=>a+c.n,0);return{name:'Delete a file',steps:[
+ st('You choose Delete on '+d.t+' and confirm.',IN,INN),
+ st('The Lambda marks it deleted in DynamoDB and moves the generation counter. From this moment retrieval filters it out, even before its vectors are gone.',[['ar']],['A','R'],()=>{d.st='Deleting';S.ch.forEach(c=>{if(c.d===d.id)c.a=0});S.gen++}),
+ st('The Lambda calls DeleteKnowledgeBaseDocuments, which removes all '+n+' vectors from Aurora, then deletes the file and its metadata from S3.',[['ak'],['kv'],['ao']],['A','K','V','O'],()=>{S.ch=S.ch.filter(c=>c.d!==d.id);S.files=S.files.filter(f=>!f.startsWith(d.id+'@'))}),
+ st('The Lambda clears cached answers that quoted it.',[['ar']],['A','R'],()=>{S.cache=S.cache.filter(c=>c.d!==d.id)}),
+ reply('Every open connection is told, and the card disappears from every user\'s library.',()=>{S.docs=S.docs.filter(x=>x!==d);S.gone.push(d.id)})]}},
+conflict(){const d=doc('leave');if(!d)return null;const b=d.live;return{name:'Two people edit',steps:[
+ st('Alex saved an edit to Leave policy seconds ago as v'+(b+1)+'. It is still indexing, so v'+b+' is still active. Sam now saves changes made on the same v'+b+' copy.',IN,INN),
+ st('The Lambda tries a DynamoDB conditional write: "only if the latest saved version is still v'+b+'". Alex\'s save already moved it to v'+(b+1)+', even though the active version has not changed, so nothing is written.',[['ar'],['ar',1]],['A','R']),
+ st('The API answers 409 Conflict. Sam sees both versions side by side and can reload or merge. No one\'s work is lost.',OUT,OUTN)]}}
+};
+function editFlow(fail){const d=doc('leave');if(!d)return null;const old=d.live,nv=(d.max||d.live)+1;const head=[
+ st('You change “'+days(old)+' days” to “'+days(nv)+' days” in Leave policy and press Save. The request goes through CloudFront and WAF with the version tag you started from, v'+old+'.',IN,INN),
+ st('The Lambda claims version '+nv+' with a conditional write on the latest saved version, then writes it to S3 under a new key with its metadata.json. The card shows Updating.',[['ar'],['ar',1],['ao']],['A','R','O'],()=>{S.files.push('leave@'+nv);d.st='Updating';d.pend=nv;d.max=nv}),
+ st('S3 raises an event. The EventBridge rule starts one workflow for this document and version; a repeat event for the same version is ignored.',[['oe'],['ew']],['O','E','W'],()=>S.q++),
+ st('Step Functions calls IngestKnowledgeBaseDocuments for the new key only.',[['wk']],['W','K'])];
+ if(fail)return{name:'Edit fails',steps:head.concat([
+  st('The Knowledge Base cannot parse the new file. Step Functions retries three times with growing waits, then stops.',[['ko'],['ko',1],['wk',1],['wk'],['wk',1]],['W','K','O'],null,true),
+  st('The workflow marks version '+nv+' Failed in DynamoDB, removes any vectors it wrote and deletes its file. The active pointer never moved, so chat still uses v'+old+'.',[['wr'],['wk'],['wo']],['W','R','K','O'],()=>{S.files=S.files.filter(f=>f!=='leave@'+nv);d.pend=0;d.st='Failed';d.max=d.live;S.q--}),
+  notify('The card shows the reason with a Retry button. Ask a question now: the answer still comes from v'+old+'.')])};
+ return{name:'Edit and replace',steps:head.concat([
+  st('The Knowledge Base parses version '+nv+', makes 60 chunks, embeds them with Titan and stores them in Aurora. Both versions are stored now, but retrieval only lets v'+old+' through.',[['ko'],['ko',1],['kv']],['K','O','V'],()=>S.ch.push({d:'leave',v:nv,n:60,a:0})),
+  st('When the ingest is complete, one conditional write in DynamoDB makes version '+nv+' active and moves the generation counter. That single write is the switch: never zero versions, never two.',[['wk',1],['wr']],['W','K','R'],()=>{S.ch.forEach(c=>{if(c.d==='leave')c.a=c.v===nv?1:0});d.live=nv;S.gen++}),
+  st('The workflow calls DeleteKnowledgeBaseDocuments for version '+old+' and deletes its file from S3.',[['wk'],['kv'],['wo']],['W','K','V','O'],()=>{S.ch=S.ch.filter(c=>c.d!=='leave'||c.v===nv);S.files=S.files.filter(f=>f!=='leave@'+old)}),
+  S.brk?st('Cache flush skipped, and the cache key ignores the generation counter. Answers about version '+old+' are still served from DynamoDB.',[['wr']],['W','R'],()=>S.q--,true)
+       :st('The workflow deletes cached answers that used this document. The new generation counter already stops old answers matching.',[['wr']],['W','R'],()=>{S.cache=S.cache.filter(c=>c.d!=='leave');S.q--}),
+  notify('The notify function pushes Ready to every open connection. Every new answer now comes from version '+nv+'. Ask again to check.',()=>{d.st='Ready';d.pend=0})])}}
+
+/* ---------- checks ---------- */
+const CHK=[
+['Each document has exactly one version in answers',()=>S.docs.every(d=>!d.live||d.st==='Deleting'||S.ch.filter(c=>c.d===d.id&&c.a).length===1&&S.ch.some(c=>c.d===d.id&&c.a&&c.v===d.live))],
+['Replaced versions never reach answers',()=>S.ch.every(c=>!c.a||(doc(c.d)&&doc(c.d).live===c.v&&doc(c.d).st!=='Deleting'))],
+['No stale answer can come from the cache',()=>S.cache.every(c=>c.k.includes('|')||(doc(c.d)&&doc(c.d).live===c.v&&c.g===S.gen))],
+['Every live version has its file in S3',()=>S.docs.every(d=>!d.live||d.st==='Deleting'||S.files.includes(d.id+'@'+d.live))],
+['Deleted documents leave nothing behind',()=>S.gone.every(g=>!S.ch.some(c=>c.d===g)&&!S.files.some(f=>f.startsWith(g+'@'))&&!S.cache.some(c=>c.d===g))],
+['Old files and vectors are cleaned up',()=>S.files.concat(S.ch.map(c=>c.d+'@'+c.v)).every(f=>{const [id,v]=f.split('@');const d=doc(id);return d&&(+v===d.live||+v===d.pend||d.st==='Updating'||d.st==='Deleting')})]];
+
+/* ---------- render ---------- */
+const $=id=>document.getElementById(id);
+const badge=d=>{const b=d.st==='Failed'?'fail':d.st==='Ready'?'':'busy';const lbl=d.st==='Failed'?'Edit failed · v'+d.live+' live':d.st;return `<span class="bd ${b}">${lbl}</span>`};
+function render(){
+ const n=id=>S.ch.filter(c=>c.d===id&&c.a).reduce((a,c)=>a+c.n,0);
+ $('lib').innerHTML=S.docs.map(d=>`<div class="card${d.st!=='Ready'?' hot':''}"><b>${d.t}</b><p>${d.s}</p>${badge(d)} <span class="note">${d.live?'v'+d.live+' · '+n(d.id)+' chunks':'not searchable yet'}</span></div>`).join('')||'<p class="note">Library is empty.</p>';
+ $('pg').innerHTML='<tr><th>Document</th><th class="n">Version</th><th class="n">Chunks</th><th>In answers</th></tr>'+S.ch.map(c=>{const d=doc(c.d);return `<tr class="${c.a?'':'off'}"><td>${d?d.t:c.d}</td><td class="n">v${c.v}</td><td class="n">${c.n}</td><td>${c.a?'Yes':'Filtered out'}</td></tr>`}).join('');
+ const lv=doc('leave');
+ $('rd').innerHTML=(lv?`<li>Leave policy active: v${lv.live}</li>`:'')+`<li>Generation counter: ${S.gen}</li><li>Workflows running: ${S.q}</li>`+(S.cache.length?S.cache.map(c=>`<li>Cached answer → v${c.v}, gen ${c.g}</li>`).join(''):'<li>Answer cache: empty</li>');
+ $('fs').innerHTML=S.files.map(f=>{const [id,v]=f.split('@');const d=doc(id);return `<li>${d?d.t.replace(/\.\w+$/,''):id} v${v}</li>`}).join('')||'<li>Empty</li>';
+ $('chat').innerHTML=S.chat.length?S.chat.slice(-2).map(m=>`<p class="q">${m.q}</p><p class="a">${m.a}</p><p class="c">${m.c}${m.stale?' · <span class="stale">stale: content has changed</span>':''}</p>`).join(''):'<p class="note">No questions yet.</p>';
+ let ok=0;$('inv').innerHTML=CHK.map(([t,f])=>{const p=f();ok+=p?1:0;return `<li class="${p?'':'br'}"><i></i><span>${t}${p?'':' (broken)'}</span></li>`}).join('');
+ $('kInv').innerHTML=`<b>${ok} of ${CHK.length}</b><span>design checks holding now</span>`;$('kInv').classList.toggle('alert',ok<CHK.length);
+}
+function renderSteps(){if(!cur)return;$('scName').textContent=cur.name;$('steps').innerHTML=cur.steps.map((s,i)=>`<li class="${i<cur.i?'done':i===cur.i&&busy?'cur':''}">${s.c.split('. ')[0].replace(/\.$/,'')}</li>`).join('')}
+const cap=(t,bad,sub)=>{const c=$('cap');c.classList.toggle('bad',!!bad);c.innerHTML=(sub?'<small>'+sub+'</small>':'')+t};
+
+/* ---------- engine ---------- */
+const RM=matchMedia('(prefers-reduced-motion: reduce)');
+const dur=()=>RM.matches?0:850/parseFloat($('spd').value);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function hop(id,rev,ms){const p=$('e-'+id);const L=p.getTotalLength();p.classList.add('on');tok.setAttribute('opacity','1');
+ return new Promise(res=>{const end=()=>{const q=p.getPointAtLength(rev?0:L);tok.setAttribute('cx',q.x);tok.setAttribute('cy',q.y);p.classList.remove('on');p.classList.add('done');res()};
+  if(ms<=0){end();return}const t0=performance.now();const f=now=>{const k=Math.min(1,(now-t0)/ms);const e=k<.5?2*k*k:1-((-2*k+2)**2)/2;const q=p.getPointAtLength(rev?L*(1-e):L*e);tok.setAttribute('cx',q.x);tok.setAttribute('cy',q.y);if(k<1)requestAnimationFrame(f);else end()};requestAnimationFrame(f)})}
+let cur=null,playing=false,busy=false,tour=null,queued=null,wantReset=false;
+function light(ns){document.querySelectorAll('.nd').forEach(g=>g.classList.toggle('on',ns.includes(g.id.slice(2))))}
+function clearTrail(){document.querySelectorAll('.ed.done').forEach(e=>e.classList.remove('done'))}
+function load(k){const sc=SC[k]();document.querySelectorAll('#scen button[data-s]').forEach(b=>b.classList.toggle('sel',b.dataset.s===k));
+ if(!sc){cap(k==='upload'?'All three sample files are already uploaded. Press Reset to start again.':'That document is gone. Press Reset to start again.',false);cur=null;return false}
+ cur={...sc,i:0};renderSteps();return true}
+function finish(){playing=false;updRun();light([]);if(cur)cap(cur.name+' finished. Pick another scenario, or ask a question to see the effect.',false)}
+async function next(){
+ if(busy||!cur)return;
+ if(cur.i>=cur.steps.length){if(tour&&tour.length){if(!load(tour.shift())){playing=false;updRun();return}}else{finish();return}}
+ busy=true;const s=cur.steps[cur.i];renderSteps();clearTrail();light(s.n);tok.classList.toggle('bad',!!s.bad);
+ cap(s.c,s.bad,cur.name+' · step '+(cur.i+1)+' of '+cur.steps.length);
+ for(const h of s.h)await hop(h[0],!!h[1],dur());
+ if(s.fx)s.fx();cur.i++;busy=false;render();renderSteps();
+ if(wantReset){doReset();return}
+ if(queued){const k=queued;queued=null;start(k);return}
+ if(cur.i>=cur.steps.length&&!(tour&&tour.length)){if(playing)finish();return}
+ if(playing){await wait(RM.matches?500:dur()*0.7);next()}}
+function updRun(){$('run').textContent=playing?'Pause':'Play'}
+function start(k){if(busy){queued=k;tour=null;playing=false;return}tour=null;if(load(k)){playing=true;updRun();next()}}
+function startTour(){tour=['open','ask','ask','edit','ask','upload','ask','del','fail','ask','conflict'];if(load(tour.shift())){playing=true;updRun();next()}}
+function doReset(){wantReset=false;S=init();S.brk=$('brk').checked;cur=null;tour=null;playing=false;updRun();clearTrail();light([]);tok.setAttribute('opacity','0');
+ $('steps').innerHTML='<li>Pick a scenario to see its steps.</li>';$('scName').textContent='Steps';document.querySelectorAll('#scen button').forEach(b=>b.classList.remove('sel'));cap('Reset. Five sample documents are back in the library.',false);render()}
+document.querySelectorAll('#scen button[data-s]').forEach(b=>b.addEventListener('click',()=>start(b.dataset.s)));
+$('tour').addEventListener('click',()=>{if(busy){playing=false;queued=null;const go=()=>{if(busy){setTimeout(go,50);return}startTour()};go();return}startTour()});
+$('run').addEventListener('click',()=>{if(playing){playing=false;updRun();return}if(!cur||(cur.i>=cur.steps.length&&!(tour&&tour.length))){startTour();return}playing=true;updRun();next()});
+$('step').addEventListener('click',()=>{playing=false;updRun();if(busy)return;if(!cur||(cur.i>=cur.steps.length&&!(tour&&tour.length))){if(!load('ask'))return}next()});
+$('reset').addEventListener('click',()=>{if(busy){wantReset=true;playing=false;tour=null;return}doReset()});
+$('brk').addEventListener('change',e=>{S.brk=e.target.checked;cap(S.brk?'Break mode on: the cache key ignores the generation counter and edits skip the flush. Run Ask, then Edit or Upload, then Ask, and watch check 3 break.':'Design mode: edits flush the cache and the cache key includes the generation counter.',S.brk)});
+S.brk=false;render();updRun();
+}
+</script>
+</body>
+</html>
