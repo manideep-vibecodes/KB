@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Azure KB deployment plan: 4 phases</title>
+<style>
+:root{color-scheme:light dark;--bg:#ffffff;--ink:#1b1b1b;--mute:#5f5a56;--line:#d9d4cf;--panel:#f4f6f9;--acc:#0f6cbd;--acct:rgba(15,108,189,.12);--ok:#1f7a3d;--warn:#9a6200;--bad:#b3261e;--p1:#0f6cbd;--p2:#5b5fc7;--p3:#1f7a3d;--p4:#9a6200}
+@media(prefers-color-scheme:dark){:root{--bg:#121417;--ink:#eef0f3;--mute:#a9b0b8;--line:#33383e;--panel:#1b1f24;--acc:#479ef5;--acct:rgba(71,158,245,.16);--ok:#6cc98b;--warn:#e0a640;--bad:#ff8a80;--p1:#479ef5;--p2:#9a9cf0;--p3:#6cc98b;--p4:#e0a640}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:40px 24px 64px}
+h1{font-size:34px;line-height:1.15;margin:0 0 6px}
+h2{font-size:24px;margin:48px 0 10px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:22px 0 8px}
+p{max-width:80ch;margin:0 0 12px}
+.byline{color:var(--mute);font-size:14px;margin-bottom:18px}
+ol,ul{max-width:90ch;padding-left:22px}
+li{margin:0 0 8px}
+code{font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14.5px;min-width:820px}
+th{text-align:left;border-bottom:2px solid var(--ink);padding:8px;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+td.n{white-space:nowrap;color:var(--mute);font-variant-numeric:tabular-nums}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:18px 0}
+.card{border:1px solid var(--line);border-top:4px solid var(--c);border-radius:8px;padding:14px 16px;background:var(--bg)}
+.card .k{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--c)}
+.card .t{font-weight:650;font-size:17px;margin:2px 0 6px}
+.card .m{font-size:14px;color:var(--mute)}
+.tl{margin:14px 0 6px;min-width:820px}
+.tl .row{display:grid;grid-template-columns:200px repeat(17,1fr);align-items:center;gap:0;margin:0 0 6px}
+.tl .lab{font-size:14px;font-weight:600;padding-right:10px}
+.tl .bar{height:22px;border-radius:4px;background:var(--c);color:#fff;font-size:12px;font-weight:600;display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden}
+.tl .bar.soft{background:transparent;border:1.5px dashed var(--c);color:var(--c)}
+.tl .wk{font-size:11.5px;color:var(--mute);text-align:center}
+.phase{border-left:4px solid var(--c);padding-left:18px}
+.tag{display:inline-block;font-size:12.5px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap;color:var(--c)}
+.exit li::marker{content:"\2610  "}
+.note{background:var(--panel);border-radius:8px;padding:12px 16px;max-width:90ch;font-size:15px}
+.fix{color:var(--acc);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Deploying the knowledge base on Azure: a 4-phase plan</h1>
+<div class="byline">Based on the Azure architecture and its review, with the review's 5 must-fix items built in · December 2026</div>
+
+<p>This plan splits the Azure deployment into four phases. Each phase ends with something that runs and can be tested, so a phase is only closed when every exit check passes. The plan builds the corrected design from the review, not the diagram as first drawn. Items marked <span class="fix">fix</span> come from the review.</p>
+
+<div class="summary">
+<div class="card" style="--c:var(--p1)"><div class="k">Phase 1 · weeks 1–3</div><div class="t">Foundation and security</div><div class="m">Environments, network, private DNS, identity, Key Vault, monitoring and the deployment pipeline. Nothing user-facing yet.</div></div>
+<div class="card" style="--c:var(--p2)"><div class="k">Phase 2 · weeks 4–7</div><div class="t">Document ingestion</div><div class="m">Upload, malware scan, checks, copy to private storage, indexing and full deletion.</div></div>
+<div class="card" style="--c:var(--p3)"><div class="k">Phase 3 · weeks 8–11</div><div class="t">Query, chat and the app</div><div class="m">Front Door, API Management, the web app, chat with citations, editing, versions and live status.</div></div>
+<div class="card" style="--c:var(--p4)"><div class="k">Phase 4 · weeks 12–14</div><div class="t">Hardening and go-live</div><div class="m">Production sizing, backup drills, load and security tests, answer quality, user acceptance and launch.</div></div>
+</div>
+
+<h2>Timeline</h2>
+<p>About 14 weeks from the start of Phase 1, plus a week of decisions beforehand and two weeks of support after launch. Front-end work starts during Phase 2 against mocked APIs so it is not on the critical path.</p>
+<div class="scroll">
+<div class="tl">
+<div class="row"><div></div><div class="wk">0</div><div class="wk">1</div><div class="wk">2</div><div class="wk">3</div><div class="wk">4</div><div class="wk">5</div><div class="wk">6</div><div class="wk">7</div><div class="wk">8</div><div class="wk">9</div><div class="wk">10</div><div class="wk">11</div><div class="wk">12</div><div class="wk">13</div><div class="wk">14</div><div class="wk">15</div><div class="wk">16</div></div>
+<div class="row" style="--c:var(--mute)"><div class="lab">Decisions</div><div class="bar soft" style="grid-column:2/3">Wk 0</div></div>
+<div class="row" style="--c:var(--p1)"><div class="lab">1 · Foundation</div><div class="bar" style="grid-column:3/6">Weeks 1–3</div></div>
+<div class="row" style="--c:var(--p2)"><div class="lab">2 · Ingestion</div><div class="bar" style="grid-column:6/10">Weeks 4–7</div></div>
+<div class="row" style="--c:var(--p3)"><div class="lab">Front-end on mocks</div><div class="bar soft" style="grid-column:7/10">Weeks 5–7</div></div>
+<div class="row" style="--c:var(--p3)"><div class="lab">3 · Query and app</div><div class="bar" style="grid-column:10/14">Weeks 8–11</div></div>
+<div class="row" style="--c:var(--p4)"><div class="lab">4 · Hardening, go-live</div><div class="bar" style="grid-column:14/17">Weeks 12–14</div></div>
+<div class="row" style="--c:var(--p4)"><div class="lab">Support after launch</div><div class="bar soft" style="grid-column:17/19">Wks 15–16</div></div>
+</div>
+</div>
+
+<h2>Before Phase 1: decisions to make in week 0</h2>
+<p>These decisions shape resources that are hard to change later, so settle them first.</p>
+<div class="scroll"><table>
+<thead><tr><th>Decision</th><th>Why it matters</th><th>Owner</th></tr></thead>
+<tbody>
+<tr><td>Azure region and data residency</td><td>Sets where data lives. The Azure OpenAI deployment type (Standard regional, Data Zone or Global) decides where prompts are processed. The region must offer the models, the AI Search semantic ranker and Durable Functions on Flex Consumption.</td><td>Architect, compliance</td></tr>
+<tr><td>Subscriptions and environments</td><td>Dev, test and prod in separate subscriptions or resource groups, with naming and tagging rules.</td><td>Cloud platform team</td></tr>
+<tr><td>Who signs in</td><td>Employees only (Entra ID), or also external users through Entra B2B with Google federation. Decide the app roles and the groups that map to them.</td><td>Product owner, identity admin</td></tr>
+<tr><td>File rules</td><td>Allowed file types, maximum size (the design uses 50 MB), and how long deleted content may remain before it is purged.</td><td>Product owner, compliance</td></tr>
+<tr><td>Budget and quota</td><td>A monthly budget per environment. Submit the Azure OpenAI quota request now, because approval can take longer than Phase 1.</td><td>Project lead</td></tr>
+</tbody></table></div>
+
+<!-- PHASE 1 -->
+<section class="phase" style="--c:var(--p1)">
+<h2>Phase 1: Foundation and security <span class="tag">Weeks 1–3</span></h2>
+<p><b>Goal:</b> a private, locked-down, empty platform that deploys to dev from the pipeline with no manual steps, and a test user who can sign in.</p>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>Work item</th><th>Details</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td class="n">1.1</td><td>Infrastructure as code and pipeline</td><td>Bicep modules per service. GitHub Actions signs in to Azure with OIDC federated credentials, so no stored secrets. Runs <code>what-if</code> on pull requests, with an approval step before test and prod.</td><td>Platform engineer</td></tr>
+<tr><td class="n">1.2</td><td>Guardrail policies</td><td>Azure Policy: allowed regions, no public network access on data services, required diagnostic settings, required tags.</td><td>Platform engineer</td></tr>
+<tr><td class="n">1.3</td><td>Virtual network <span class="fix">fix</span></td><td>Subnets for Functions outbound traffic, private endpoints and API Management, with network security groups (NSGs).</td><td>Network engineer</td></tr>
+<tr><td class="n">1.4</td><td>Private DNS zones <span class="fix">fix</span></td><td>Zones for Blob, Cosmos DB, AI Search, Azure OpenAI and AI services, Key Vault, Web PubSub and Functions, all linked to the virtual network.</td><td>Network engineer</td></tr>
+<tr><td class="n">1.5</td><td>Key Vault and identities</td><td>Key Vault with RBAC permissions and a private endpoint. One user-assigned managed identity per app, so services authenticate with identities rather than keys.</td><td>Platform engineer</td></tr>
+<tr><td class="n">1.6</td><td>Monitoring base</td><td>A Log Analytics workspace and Application Insights, with diagnostic settings applied by policy.</td><td>Platform engineer</td></tr>
+<tr><td class="n">1.7</td><td>Entra ID setup</td><td>App registrations for the web app and the API, app roles assigned through groups, and Conditional Access. Add B2B Google federation if decided in week 0.</td><td>Identity admin</td></tr>
+<tr><td class="n">1.8</td><td>Service availability check</td><td>Confirm in the chosen region: model versions and quota, the AI Search tier that supports shared private links for indexers with skillsets, and Durable Functions on Flex Consumption (otherwise use Elastic Premium).</td><td>Architect</td></tr>
+</tbody></table></div>
+<h3>Exit checks</h3>
+<ul class="exit">
+<li>The pipeline creates the dev environment from an empty resource group, with no manual steps.</li>
+<li>From inside the virtual network, every private endpoint name resolves to a private IP.</li>
+<li>Policy blocks a test attempt to create a storage account with public access.</li>
+<li>A test user signs in and gets a token that carries the expected app role.</li>
+<li>Azure OpenAI quota is approved, or the request is tracked with a date.</li>
+</ul>
+</section>
+
+<!-- PHASE 2 -->
+<section class="phase" style="--c:var(--p2)">
+<h2>Phase 2: Document ingestion <span class="tag">Weeks 4–7</span></h2>
+<p><b>Goal:</b> an uploaded file is scanned, checked, copied to private storage and indexed for search. Deleting it removes every copy.</p>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>Work item</th><th>Details</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td class="n">2.1</td><td>Landing storage account <span class="fix">fix</span></td><td>The only storage account the browser reaches. Uploads use a user-delegation SAS that is write-only, expires in minutes and covers one path. CORS allows only the app's origin. A lifecycle rule deletes anything older than one day.</td><td>Backend developer</td></tr>
+<tr><td class="n">2.2</td><td>Malware scanning</td><td>Defender for Storage malware scanning on the landing account. Scan results go to Event Grid.</td><td>Security engineer</td></tr>
+<tr><td class="n">2.3</td><td>Event Grid <span class="fix">fix</span></td><td>A system topic and subscription that filters for clean results, with a retry policy and a dead-letter container. Infected files are quarantined and the user is notified.</td><td>Backend developer</td></tr>
+<tr><td class="n">2.4</td><td>Ingestion workflow</td><td>A Function app on Flex Consumption with VNet integration, running a Durable Functions orchestration. The instance id is document id + version, so a repeated event starts no second run. The task hub uses its own private storage account <span class="fix">fix</span>.</td><td>Backend developer</td></tr>
+<tr><td class="n">2.5</td><td>Checks and copy <span class="fix">fix</span></td><td>Check size and real file type (by file content, not extension), then copy the file into the private documents account at <code>docs/{docId}/{version}/{file}</code>. Only this workflow writes to the indexed container, so unscanned files are never indexed.</td><td>Backend developer</td></tr>
+<tr><td class="n">2.6</td><td>Documents storage account <span class="fix">fix</span></td><td>Private endpoint only. Store document id and version in the path, not in metadata, because a metadata change creates a new blob version. A lifecycle rule purges old versions and soft-deleted copies within the agreed window.</td><td>Platform engineer</td></tr>
+<tr><td class="n">2.7</td><td>Cosmos DB</td><td>Document records partitioned by document id, with ETag for safe updates, TTL for temporary items and continuous backup. Status updates: uploaded, scanning, rejected, indexing, ready.</td><td>Backend developer</td></tr>
+<tr><td class="n">2.8</td><td>AI Search index <span class="fix">fix</span></td><td>An index of chunk text, vector, document id, version and access fields. An indexer and skillset with integrated vectorization call the Azure OpenAI embedding deployment over a shared private link. Detects deleted documents so they drop out of the index.</td><td>Search / AI engineer</td></tr>
+<tr><td class="n">2.9</td><td>Azure OpenAI embeddings</td><td>An embedding model deployment of the chosen type, behind a private endpoint, called by AI Search through its managed identity.</td><td>Search / AI engineer</td></tr>
+<tr><td class="n">2.10</td><td>Delete flow</td><td>Delete the blob and its versions, then remove the document from the index and mark the record deleted. Done when nothing searchable remains.</td><td>Backend developer</td></tr>
+</tbody></table></div>
+<h3>Exit checks</h3>
+<ul class="exit">
+<li>A set of 20 sample documents is ingested and every one is searchable.</li>
+<li>The EICAR test file is blocked and never reaches the documents account or the index.</li>
+<li>A file over the size limit or of the wrong type is rejected, and the user sees the reason.</li>
+<li>Sending the same event twice produces exactly one workflow run.</li>
+<li>A deleted document disappears from search, and no blob versions or soft-deleted copies remain after the purge window.</li>
+<li>A forced delivery failure lands in the dead-letter container and raises an alert.</li>
+</ul>
+</section>
+
+<!-- PHASE 3 -->
+<section class="phase" style="--c:var(--p3)">
+<h2>Phase 3: Query, chat and the app <span class="tag">Weeks 8–11</span></h2>
+<p><b>Goal:</b> signed-in users can upload, ask questions with cited answers, edit documents and see live status, through one public entry point.</p>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>Work item</th><th>Details</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td class="n">3.1</td><td>API Management <span class="fix">fix</span></td><td>Standard v2 tier (or Premium) with VNet integration. Validates the token's audience, issuer and role, checks the <code>X-Azure-FDID</code> header so only your Front Door gets through, and rate-limits per user. Exposes the APIs for upload links, chat, documents, editing and status sign-in.</td><td>Backend developer</td></tr>
+<tr><td class="n">3.2</td><td>Lock Functions behind API Management <span class="fix">fix</span></td><td>Access restrictions or an inbound private endpoint so only API Management can call the Function apps.</td><td>Platform engineer</td></tr>
+<tr><td class="n">3.3</td><td>Front Door Premium and WAF</td><td>Managed rule set and bot protection. The <code>/</code> route goes to the static website over Private Link, and <code>/api</code> goes to API Management.</td><td>Platform engineer</td></tr>
+<tr><td class="n">3.4</td><td>Web app</td><td>A single-page app with MSAL sign-in, upload, document list, chat with citations, editing and version history. Built on mocks in Phase 2, then wired to the real APIs.</td><td>Front-end developer</td></tr>
+<tr><td class="n">3.5</td><td>Live status (Web PubSub)</td><td>The client gets a connection URL from an API call that checks its token, then joins only its own user group. The ingestion workflow publishes status changes.</td><td>Backend developer</td></tr>
+<tr><td class="n">3.6</td><td>Chat pipeline <span class="fix">fix</span></td><td>Mask personal data in the question with Azure AI Language. Run a hybrid keyword-and-vector search with the semantic ranker, filtered to what the user may see. Generate the answer with Azure OpenAI and return citations. Configure content filters and Prompt Shields.</td><td>Search / AI engineer</td></tr>
+<tr><td class="n">3.7</td><td>Answer cache</td><td>Cache keys include the knowledge-base generation counter, so a version switch invalidates old answers at once.</td><td>Backend developer</td></tr>
+<tr><td class="n">3.8</td><td>Editing and versions <span class="fix">fix</span></td><td>Edits go through the landing account and scan, like uploads. Conflicts are checked against the latest saved version with ETag <code>If-Match</code>. The active-version switch and counter increment are one Cosmos DB transactional batch in the same partition.</td><td>Backend developer</td></tr>
+</tbody></table></div>
+<h3>Exit checks</h3>
+<ul class="exit">
+<li>End-to-end tests pass in the test environment: sign in, upload, see live status, ask, get a cited answer, edit, switch version, delete.</li>
+<li>A direct call to a Function app's address is refused.</li>
+<li>A request that skips Front Door (no matching <code>X-Azure-FDID</code>) is rejected by API Management.</li>
+<li>A token without the required role gets 403.</li>
+<li>Saving an edit based on an outdated version is rejected with a conflict.</li>
+<li>After a version switch, no answer from the old version is served from the cache.</li>
+<li>A set of prompt-injection tests is blocked, and personal data in questions does not reach prompts or logs.</li>
+</ul>
+</section>
+
+<!-- PHASE 4 -->
+<section class="phase" style="--c:var(--p4)">
+<h2>Phase 4: Hardening and go-live <span class="tag">Weeks 12–14</span></h2>
+<p><b>Goal:</b> production is sized, tested, monitored and recoverable, and the business has accepted it.</p>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>Work item</th><th>Details</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td class="n">4.1</td><td>Production sizing <span class="fix">fix</span></td><td>AI Search with at least 2 replicas for the read SLA (3 for read and write). Cosmos DB autoscale limits, API Management units, always-ready instances for Functions, and zone-redundant storage.</td><td>Platform engineer</td></tr>
+<tr><td class="n">4.2</td><td>Backup and recovery drills</td><td>Restore Cosmos DB to a point in time. Rebuild the search index from the documents account and time it. Redeploy an environment from code.</td><td>Platform engineer</td></tr>
+<tr><td class="n">4.3</td><td>Monitoring and alerts</td><td>Dashboards and alerts for dead-letter count, indexer failures, Azure OpenAI throttling (429s), WAF blocks, function errors, latency and the cost budget. Requests are traced end to end.</td><td>Platform engineer</td></tr>
+<tr><td class="n">4.4</td><td>Load test</td><td>Azure Load Testing at the expected peak users and upload rate. Confirm token-per-minute quota and search latency hold.</td><td>QA engineer</td></tr>
+<tr><td class="n">4.5</td><td>Security review</td><td>Penetration test, Defender for Cloud recommendations closed, secret and key rotation, access review, and a signed-off threat model.</td><td>Security engineer</td></tr>
+<tr><td class="n">4.6</td><td>Answer quality</td><td>A set of test questions with known answers, scored for groundedness and citation accuracy against an agreed bar.</td><td>Search / AI engineer, business</td></tr>
+<tr><td class="n">4.7</td><td>User acceptance and handover</td><td>UAT with business users, runbooks for the alerts above, an on-call rota and admin guides.</td><td>Project lead, QA</td></tr>
+<tr><td class="n">4.8</td><td>Production release</td><td>Deploy through the pipeline with approval, run smoke tests, then two weeks of support after launch.</td><td>Whole team</td></tr>
+</tbody></table></div>
+<h3>Go-live checks</h3>
+<ul class="exit">
+<li>The load test meets the agreed response time at peak, with no throttling.</li>
+<li>No open critical or high findings from the penetration test.</li>
+<li>The restore and index rebuild drills succeed, and their times are recorded in the runbook.</li>
+<li>Every alert has a runbook and an owner.</li>
+<li>The answer quality score meets the agreed bar.</li>
+<li>The business signs off UAT.</li>
+</ul>
+</section>
+
+<h2>Where each review fix lands</h2>
+<div class="scroll"><table>
+<thead><tr><th>Review finding</th><th>Phase</th><th>Work item</th></tr></thead>
+<tbody>
+<tr><td>Uploads can't reach a private storage account: add a landing account</td><td>2</td><td>2.1</td></tr>
+<tr><td>The indexer could read unscanned files</td><td>2</td><td>2.5</td></tr>
+<tr><td>Blob versions and soft delete keep deleted content</td><td>2</td><td>2.6, 2.10</td></tr>
+<tr><td>Functions reachable without API Management</td><td>3</td><td>3.1, 3.2</td></tr>
+<tr><td>Version switch and counter are not atomic</td><td>3</td><td>3.8</td></tr>
+<tr><td>Virtual network and private DNS missing</td><td>1</td><td>1.3, 1.4</td></tr>
+<tr><td>Durable Functions task-hub storage missing</td><td>2</td><td>2.4</td></tr>
+<tr><td>Event Grid dead-letter missing</td><td>2</td><td>2.3</td></tr>
+<tr><td>AI Search to Azure OpenAI embedding link missing</td><td>2</td><td>2.8</td></tr>
+<tr><td>No personal-data masking: add AI Language</td><td>3</td><td>3.6</td></tr>
+<tr><td>AI Search needs 2+ replicas for its SLA</td><td>4</td><td>4.1</td></tr>
+</tbody></table></div>
+
+<h2>Team and effort</h2>
+<p>A planning estimate of about 32 person-weeks, for a team of four to five people. Check it against your team's own sizing before committing dates.</p>
+<div class="scroll"><table>
+<thead><tr><th>Phase</th><th>Estimated effort</th><th>Main roles</th></tr></thead>
+<tbody>
+<tr><td>1 · Foundation and security</td><td>~6 person-weeks</td><td>Platform engineer, network engineer, identity admin</td></tr>
+<tr><td>2 · Document ingestion</td><td>~10 person-weeks</td><td>Backend developer, search / AI engineer, security engineer, front-end on mocks</td></tr>
+<tr><td>3 · Query, chat and the app</td><td>~10 person-weeks</td><td>Backend developer, front-end developer, search / AI engineer, platform engineer</td></tr>
+<tr><td>4 · Hardening and go-live</td><td>~6 person-weeks</td><td>QA engineer, security engineer, platform engineer, business users</td></tr>
+</tbody></table></div>
+
+<h2>Main risks</h2>
+<div class="scroll"><table>
+<thead><tr><th>Risk</th><th>Effect</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Azure OpenAI quota or model not available in the region</td><td>Phases 2 and 3 stall</td><td>Request quota in week 0. Keep a second region or deployment type agreed with compliance as a fallback.</td></tr>
+<tr><td>Private networking takes longer than planned</td><td>Phase 1 overruns</td><td>Test DNS resolution with a throwaway Function before building anything else on it.</td></tr>
+<tr><td>AI Search tier does not support the needed private links</td><td>Indexing cannot reach storage or Azure OpenAI privately</td><td>Confirm the tier in item 1.8 before buying it.</td></tr>
+<tr><td>Durable Functions not supported on Flex Consumption in the region</td><td>Workflow hosting changes</td><td>Fall back to the Elastic Premium plan, which costs more.</td></tr>
+<tr><td>Answer quality below expectations</td><td>Go-live is delayed</td><td>Start the test question set in Phase 2 and score it every week from Phase 3.</td></tr>
+</tbody></table></div>
+
+<p class="note">The timings and effort figures are planning estimates, not quotes. The Azure service details (tiers, regional availability, SLA rules) should be checked against current Azure documentation in item 1.8 before you commit to them.</p>
+</main>
+</body>
+</html>

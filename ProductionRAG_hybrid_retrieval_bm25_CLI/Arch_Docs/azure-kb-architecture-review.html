@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Azure KB architecture review</title>
+<style>
+:root{color-scheme:light dark;--bg:#ffffff;--ink:#1b1b1b;--mute:#5f5a56;--line:#d9d4cf;--edge:#8f8a85;--panel:#f4f6f9;--acc:#0f6cbd;--acct:rgba(15,108,189,.12);--ok:#1f7a3d;--warn:#9a6200;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#121417;--ink:#eef0f3;--mute:#a9b0b8;--line:#33383e;--edge:#7f8790;--panel:#1b1f24;--acc:#479ef5;--acct:rgba(71,158,245,.16);--ok:#6cc98b;--warn:#e0a640;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:40px 24px 64px}
+h1{font-size:34px;line-height:1.15;margin:0 0 6px}
+h2{font-size:24px;margin:44px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+p{max-width:78ch;margin:0 0 12px}
+.byline{color:var(--mute);font-size:14px;margin-bottom:18px}
+ol,ul{max-width:88ch;padding-left:22px}
+li{margin:0 0 10px}
+code{font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14.5px;min-width:860px}
+th{text-align:left;border-bottom:2px solid var(--ink);padding:8px;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+td:first-child{font-weight:600;white-space:nowrap}
+.b{display:inline-block;font-size:12.5px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.b.ok{color:var(--ok)}.b.warn{color:var(--warn)}.b.bad{color:var(--bad)}
+figure{margin:12px 0 0}
+svg{display:block;width:100%;max-width:960px;height:auto}
+svg text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.box{fill:var(--bg);stroke:var(--edge);stroke-width:1.25}
+.box.new{fill:var(--acct);stroke:var(--acc);stroke-width:2}
+.nm{font-size:12.5px;font-weight:600;fill:var(--ink);text-anchor:middle}
+.bd{font-size:11.5px;fill:var(--mute);text-anchor:middle}
+.lb{font-size:11.5px;fill:var(--mute)}
+.ed{fill:none;stroke:var(--edge);stroke-width:1.25}
+.ed.new{stroke:var(--acc);stroke-width:2}
+.ah{fill:var(--edge)}.ahn{fill:var(--acc)}
+.band{fill:var(--panel);stroke:var(--line)}
+.ttl{font-size:15px;font-weight:600;fill:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.note{font-size:13.5px;color:var(--mute)}
+@media print{h2{break-after:avoid}table,figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<h1>Azure KB architecture review</h1>
+<div class="byline">7 Dec 2026 · Review of the architecture diagram in "The knowledge base on Azure, mapped from the AWS design" (azure-kb-architecture.html), block by block, to decide whether it is ready to build.</div>
+
+<h2>Verdict</h2>
+<p><b>Not ready to build as drawn; ready after 5 fixes.</b> The service choices hold: Front Door with WAF, Entra ID, API Management, Functions with a Durable workflow, Cosmos DB for the version switch, and AI Search in place of the Bedrock Knowledge Base and Aurora. The problems are in the upload path, private networking and deletion, and none needs a different service.</p>
+<p>Must fix before build:</p>
+<ol>
+<li><b>Uploads cannot reach a private storage account.</b> The diagram sends browser SAS uploads to "Blob documents", but the operations band puts private endpoints on every data service. With public access off, the browser's upload fails. Add a separate landing storage account that accepts SAS uploads only, and copy clean files into the private documents account.</li>
+<li><b>The indexer can index files before they are scanned.</b> An AI Search indexer reads every changed blob in its container, not only the one that started the run. A file still being scanned, or over 50 MB, sits in the same container and is picked up by another document's run. Only the workflow should write to the indexed container, and only after the scan and the size and type check.</li>
+<li><b>Deleted content survives in blob versions and soft delete.</b> "Private, versioned" plus soft delete keeps every old version after the workflow deletes it, and setting blob metadata creates yet another version. Put document id and version in the blob path instead of metadata, and add a lifecycle rule that purges old versions within the agreed deletion window.</li>
+<li><b>Functions can be called without going through API Management.</b> Nothing in the diagram stops a direct call to the function app, which skips the WAF, JWT check and rate limits. Give the function app an inbound private endpoint or access restriction that admits only API Management, and pick an API Management tier with VNet integration (Standard v2 or Premium).</li>
+<li><b>The version switch and the generation counter are two writes.</b> Cosmos DB conditional writes are atomic per item. If the document record and the counter sit in different partitions, a crash between them leaves the counter behind. Use a transactional batch within one partition, or make the counter bump an idempotent, retried step right after the switch.</li>
+</ol>
+
+<h2>Block by block</h2>
+<p>Three of the 14 blocks are confirmed as drawn, eight need changes and three must be fixed before build. Blocks are listed in the diagram's left-to-right, top-to-bottom order.</p>
+<div class="scroll"><table>
+<thead><tr><th>Block</th><th>Verdict</th><th>What is wrong or missing</th><th>Improvement</th></tr></thead>
+<tbody>
+<tr><td>Web app (React)</td><td><span class="b warn">Confirmed with changes</span></td><td>Uploads point at the private documents account. Edits are drawn as a Functions write, a second path into storage that skips the scan.</td><td>Send every new version, upload or edit, to the landing account with a SAS that the API issues after it claims the version. Set CORS on the landing account for the app's origin only. Sign in with MSAL (authorization code with PKCE).</td></tr>
+<tr><td>Front Door + WAF</td><td><span class="b ok">Confirmed</span></td><td>Correct as the single entry for the app and <code>/api</code>. It does not cover Web PubSub or SAS uploads, which the source page already notes.</td><td>Keep. Run the WAF policy in Prevention mode with the managed Default Rule Set and bot rules. Add a per-client rate-limit rule.</td></tr>
+<tr><td>Static website</td><td><span class="b ok">Confirmed</span></td><td>Correct: served through Front Door over Private Link.</td><td>Keep. Use the storage account's <code>web</code> sub-resource for the Private Link origin and approve the private endpoint connection in the pipeline.</td></tr>
+<tr><td>Entra ID</td><td><span class="b ok">Confirmed</span></td><td>Correct. "Google via B2B" works for a handful of external staff.</td><td>Keep. Register the API as its own app with app roles; tokens carry that audience. If external users grow to many, move them to Entra External ID. Apply Conditional Access.</td></tr>
+<tr><td>API Management</td><td><span class="b warn">Confirmed with changes</span></td><td>The tier is not stated. Basic v2 cannot reach a private function app. Nothing shows that it is the only way into Functions.</td><td>Use Standard v2 (VNet integration) or Premium. Check the <code>X-Azure-FDID</code> header so only your Front Door instance is accepted. Rate-limit per user id from the token.</td></tr>
+<tr><td>Azure Functions</td><td><span class="b bad">Must fix</span></td><td>Reachable directly, bypassing API Management. Writes edits straight to storage, unscanned. One box hides the workflow host too. Streaming every token to Web PubSub sends one message per token.</td><td>Inbound private endpoint or access restriction to API Management only. Issue user-delegation SAS, create-only, one blob, minutes to expiry. Host the Durable workflow in a separate function app with its own identity. Send tokens to Web PubSub in batches (for example every 100 ms).</td></tr>
+<tr><td>Azure OpenAI</td><td><span class="b warn">Confirmed with changes</span></td><td>No PII masking: content filters and Prompt Shields block unsafe content and prompt attacks but do not mask personal data. Deployment type decides data residency but is not shown.</td><td>Add Azure AI Language for PII detection and masking. Use a Standard (regional) or Data Zone deployment. Request token-per-minute quota early. Private endpoint.</td></tr>
+<tr><td>Web PubSub</td><td><span class="b warn">Confirmed with changes</span></td><td>Public endpoint outside the WAF, gated only by its access token. Group design for status messages is not shown.</td><td>Short token lifetime; user id = Entra object id. One group per document for status, one user channel for answers. If policy requires WAF on all traffic, front it with Application Gateway and WAF.</td></tr>
+<tr><td>Cosmos DB</td><td><span class="b bad">Must fix</span></td><td>The switch (document record) and the generation counter are separate writes. A single counter item is also every request's hot read.</td><td>Partition key <code>/documentId</code>; transactional batch where both items share a partition, or an idempotent counter bump after the switch. Cache the counter in Functions memory for a few seconds. Cache items with TTL.</td></tr>
+<tr><td>Blob documents</td><td><span class="b bad">Must fix</span></td><td>Private, yet the browser uploads to it. Holds unscanned files the indexer can read. Versioning and soft delete keep deleted content. Metadata writes create versions.</td><td>Make it the indexed container only, written by the workflow after scan and checks. Document id and version in the path (<code>docs/{id}/{version}/file</code>), mapped to index fields. Lifecycle rule purging old versions and soft-deleted blobs within the deletion window.</td></tr>
+<tr><td>Durable workflow</td><td><span class="b warn">Confirmed with changes</span></td><td>Its task-hub storage account is not drawn. The copy from landing and the delete of old blobs are not drawn. An indexer run fails while another run is in progress.</td><td>Draw the task hub's storage account with a private endpoint. Copy clean files from landing, then delete the landing copy. Retry "run indexer" on conflict with backoff. Keep the push-mode fallback for the 60-second target.</td></tr>
+<tr><td>Azure AI Search</td><td><span class="b warn">Confirmed with changes</span></td><td>Its call to Azure OpenAI for embeddings is not drawn. One replica has no query SLA. Reaching private storage and Azure OpenAI needs shared private links, which depend on tier.</td><td>Draw AI Search to Azure OpenAI. Two replicas or more in production. Confirm the tier supports shared private links for indexers that run skillsets. Delete a version's chunks by querying their keys, then deleting by key.</td></tr>
+<tr><td>Event Grid</td><td><span class="b warn">Confirmed with changes</span></td><td>The scan result comes from Defender for Storage through a custom topic, not from the blob container as drawn. No dead-letter destination.</td><td>Relabel the source. Add a dead-letter container and an alarm on it. Start the orchestration from an Event Grid-triggered function with instance id = document id + version.</td></tr>
+<tr><td>Operations band</td><td><span class="b warn">Confirmed with changes</span></td><td>"Private endpoints on every data and AI service" names no VNet and no private DNS zones, without which private endpoints do not resolve. No blob purge policy.</td><td>Draw the VNet and private DNS zones. Add Defender for Cloud and Azure Policy (deny public network access). Add the lifecycle purge under Backups.</td></tr>
+</tbody></table></div>
+
+<h2>Connections</h2>
+<p>Fifteen of the 19 arrows are right; two are wrong and two are partly right.</p>
+<div class="scroll"><table>
+<thead><tr><th>Arrow</th><th>Label in diagram</th><th>Correct?</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>Web app to Front Door</td><td>HTTPS</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Front Door to Static website</td><td>app</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Front Door to API Management</td><td>/api</td><td><span class="b ok">Yes</span></td><td>Add the Front Door id header check.</td></tr>
+<tr><td>Web app to Entra ID</td><td>sign in</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Entra ID to API Management</td><td>JWT</td><td><span class="b ok">Yes</span></td><td>None; API Management reads Entra's signing keys.</td></tr>
+<tr><td>API Management to Functions</td><td>calls</td><td><span class="b warn">Partly</span></td><td>Must be the only inbound path to Functions.</td></tr>
+<tr><td>Functions to Azure OpenAI</td><td>answers</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Functions to Blob documents</td><td>write, SAS</td><td><span class="b bad">No</span></td><td>Edits go to the landing account by SAS like uploads, so they are scanned too. Remove this arrow.</td></tr>
+<tr><td>Functions to AI Search</td><td>query, delete</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Functions to Cosmos DB</td><td>state, cache</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Functions to Web PubSub</td><td>stream</td><td><span class="b ok">Yes</span></td><td>Batch tokens.</td></tr>
+<tr><td>Durable workflow to Cosmos DB</td><td>status, switch</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Durable workflow to AI Search</td><td>index, delete</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Blob documents to AI Search</td><td>indexer reads</td><td><span class="b ok">Yes</span></td><td>Over a shared private link.</td></tr>
+<tr><td>Blob documents to Event Grid</td><td>scan result</td><td><span class="b warn">Partly</span></td><td>The source is Defender for Storage scanning the landing account.</td></tr>
+<tr><td>Event Grid to Durable workflow</td><td>start run</td><td><span class="b ok">Yes</span></td><td>Add a dead-letter destination.</td></tr>
+<tr><td>Durable workflow to Web PubSub</td><td>status push</td><td><span class="b ok">Yes</span></td><td>None.</td></tr>
+<tr><td>Web app to Web PubSub</td><td>WebSocket</td><td><span class="b ok">Yes</span></td><td>None; the access URL comes from the negotiate function.</td></tr>
+<tr><td>Web app to Blob documents</td><td>SAS upload, up to 50 MB</td><td><span class="b bad">No</span></td><td>Blocked by the private endpoint. Point it at the landing account.</td></tr>
+</tbody></table></div>
+
+<h2>Missing from the diagram</h2>
+<p>Seven parts the build needs are not drawn. The first four are in the corrected diagram below; the rest are named in its operations band and caption.</p>
+<div class="scroll"><table>
+<thead><tr><th>Missing part</th><th>Why the build needs it</th></tr></thead>
+<tbody>
+<tr><td>Landing storage account</td><td>Takes SAS uploads from the internet while the documents account stays private, and keeps unscanned files away from the indexer.</td></tr>
+<tr><td>Azure AI Language</td><td>PII detection and masking; Azure OpenAI content filters do not mask personal data.</td></tr>
+<tr><td>AI Search to Azure OpenAI</td><td>The skillset and the query vectorizer call the embedding model; it needs its own shared private link.</td></tr>
+<tr><td>Landing to documents copy</td><td>The workflow's step that moves a clean, checked file into the indexed container.</td></tr>
+<tr><td>VNet and private DNS zones</td><td>Private endpoints do not resolve without them.</td></tr>
+<tr><td>Durable task-hub storage</td><td>The workflow's state lives in its own storage account, which also needs a private endpoint.</td></tr>
+<tr><td>Event Grid dead-letter</td><td>Events that fail delivery after retries are kept for replay instead of lost.</td></tr>
+</tbody></table></div>
+
+<h2>Corrected architecture</h2>
+<figure>
+<svg viewBox="0 0 760 878" role="img" aria-label="Corrected Azure architecture: uploads land in a scanned landing account, only clean files reach the indexed documents">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker>
+<marker id="ahn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ahn" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+<text class="ttl" x="16" y="30">Uploads land, get scanned, and only clean files reach the index</text>
+<rect class="box new" x="16" y="42" width="18" height="12" rx="3"/>
+<text class="lb" x="42" y="52">Accent: block or path added by this review</text>
+
+<g>
+<path class="ed" d="M156 110H196" marker-end="url(#ah)"/>
+<path class="ed" d="M336 110H372" marker-end="url(#ah)"/>
+<path class="ed" d="M266 142V228" marker-end="url(#ah)"/>
+<path class="ed" d="M86 142V228" marker-end="url(#ah)"/>
+<path class="ed" d="M156 260H196" marker-end="url(#ah)"/>
+<path class="ed" d="M336 260H372" marker-end="url(#ah)"/>
+<path class="ed" d="M512 252H592" marker-end="url(#ah)"/>
+<path class="ed" d="M512 280H532V392H592" marker-end="url(#ah)"/>
+<path class="ed" d="M442 292V368" marker-end="url(#ah)"/>
+<path class="ed" d="M372 276H356V392H336" marker-end="url(#ah)"/>
+<path class="ed" d="M442 508V432" marker-end="url(#ah)"/>
+<path class="ed" d="M512 520H552V412H592" marker-end="url(#ah)"/>
+<path class="ed" d="M512 548H592" marker-end="url(#ah)"/>
+<path class="ed" d="M662 508V432" marker-end="url(#ah)"/>
+<path class="ed" d="M442 648V572" marker-end="url(#ah)"/>
+<path class="ed" d="M372 540H300V432" marker-end="url(#ah)"/>
+<path class="ed" d="M16 110H8V400H196" marker-end="url(#ah)"/>
+<path class="ed new" d="M442 228V190H662V142" marker-end="url(#ahn)"/>
+<path class="ed new" d="M662 368V292" marker-end="url(#ahn)"/>
+<path class="ed new" d="M662 648V572" marker-end="url(#ahn)"/>
+<path class="ed new" d="M592 680H512" marker-end="url(#ahn)"/>
+<path class="ed new" d="M86 78V66H752V680H732" marker-end="url(#ahn)"/>
+</g>
+
+<text class="lb" x="176" y="102" text-anchor="middle">HTTPS</text>
+<text class="lb" x="354" y="102" text-anchor="middle">app</text>
+<text class="lb" x="274" y="190">/api</text>
+<text class="lb" x="94" y="190">sign in</text>
+<text class="lb" x="176" y="252" text-anchor="middle">JWT</text>
+<text class="lb" x="354" y="252" text-anchor="middle">calls</text>
+<text class="lb" x="552" y="244" text-anchor="middle">answers</text>
+<text class="lb" x="560" y="182" text-anchor="middle">mask PII</text>
+<text class="lb" x="540" y="324">query,</text><text class="lb" x="540" y="338">delete</text>
+<text class="lb" x="450" y="334">state, cache</text>
+<text class="lb" x="350" y="330" text-anchor="end">stream</text>
+<text class="lb" x="434" y="474" text-anchor="end">status, switch</text>
+<text class="lb" x="560" y="470">index,</text><text class="lb" x="560" y="484">delete</text>
+<text class="lb" x="552" y="566" text-anchor="middle">delete old</text>
+<text class="lb" x="670" y="468">indexer</text><text class="lb" x="670" y="482">reads</text>
+<text class="lb" x="670" y="334">embeddings</text>
+<text class="lb" x="670" y="606">copy when</text><text class="lb" x="670" y="620">clean</text>
+<text class="lb" x="552" y="672" text-anchor="middle">scan result</text>
+<text class="lb" x="450" y="614">start run</text>
+<text class="lb" x="292" y="490" text-anchor="end">status push</text>
+<text class="lb" x="100" y="392" text-anchor="middle">WebSocket</text>
+<text class="lb" x="600" y="60" text-anchor="middle">SAS upload: new files and edits</text>
+
+<rect class="box" x="16" y="78" width="140" height="64" rx="8"/><text class="nm" x="86" y="100">Web app</text><text class="bd" x="86" y="118">React, MSAL</text><text class="bd" x="86" y="132">in the browser</text>
+<rect class="box" x="196" y="78" width="140" height="64" rx="8"/><text class="nm" x="266" y="100">Front Door + WAF</text><text class="bd" x="266" y="118">Premium tier</text><text class="bd" x="266" y="132">app and /api</text>
+<rect class="box" x="372" y="78" width="140" height="64" rx="8"/><text class="nm" x="442" y="100">Static website</text><text class="bd" x="442" y="118">Storage account</text><text class="bd" x="442" y="132">via Private Link</text>
+<rect class="box new" x="592" y="78" width="140" height="64" rx="8"/><text class="nm" x="662" y="100">AI Language</text><text class="bd" x="662" y="118">PII detection</text><text class="bd" x="662" y="132">and masking</text>
+<rect class="box" x="16" y="228" width="140" height="64" rx="8"/><text class="nm" x="86" y="250">Entra ID</text><text class="bd" x="86" y="268">SSO, app roles</text><text class="bd" x="86" y="282">Google via B2B</text>
+<rect class="box" x="196" y="228" width="140" height="64" rx="8"/><text class="nm" x="266" y="250">API Management</text><text class="bd" x="266" y="268">Standard v2</text><text class="bd" x="266" y="282">validate-jwt</text>
+<rect class="box" x="372" y="228" width="140" height="64" rx="8"/><text class="nm" x="442" y="250">Azure Functions</text><text class="bd" x="442" y="268">API, SAS, chat</text><text class="bd" x="442" y="282">inbound: APIM only</text>
+<rect class="box" x="592" y="228" width="140" height="64" rx="8"/><text class="nm" x="662" y="250">Azure OpenAI</text><text class="bd" x="662" y="268">Regional deploy,</text><text class="bd" x="662" y="282">content filters</text>
+<rect class="box" x="196" y="368" width="140" height="64" rx="8"/><text class="nm" x="266" y="390">Web PubSub</text><text class="bd" x="266" y="408">Streamed answers,</text><text class="bd" x="266" y="422">status to users</text>
+<rect class="box" x="372" y="368" width="140" height="64" rx="8"/><text class="nm" x="442" y="390">Cosmos DB</text><text class="bd" x="442" y="408">Docs, versions,</text><text class="bd" x="442" y="422">cache, counter</text>
+<rect class="box" x="592" y="368" width="140" height="64" rx="8"/><text class="nm" x="662" y="390">Azure AI Search</text><text class="bd" x="662" y="408">Chunk + embed,</text><text class="bd" x="662" y="422">2+ replicas</text>
+<rect class="box" x="372" y="508" width="140" height="64" rx="8"/><text class="nm" x="442" y="530">Durable workflow</text><text class="bd" x="442" y="548">Copy, index,</text><text class="bd" x="442" y="562">switch, clean up</text>
+<rect class="box" x="592" y="508" width="140" height="64" rx="8"/><text class="nm" x="662" y="530">Blob documents</text><text class="bd" x="662" y="548">Private, indexed</text><text class="bd" x="662" y="562">clean files only</text>
+<rect class="box" x="372" y="648" width="140" height="64" rx="8"/><text class="nm" x="442" y="670">Event Grid</text><text class="bd" x="442" y="688">Scan results,</text><text class="bd" x="442" y="702">dead-letter</text>
+<rect class="box new" x="592" y="648" width="140" height="64" rx="8"/><text class="nm" x="662" y="670">Landing storage</text><text class="bd" x="662" y="688">SAS-only, public</text><text class="bd" x="662" y="702">Defender scan</text>
+
+<rect class="band" x="8" y="764" width="744" height="90" rx="8"/>
+<text class="nm" x="24" y="785" style="text-anchor:start">Operations, for every block</text>
+<rect class="box" x="24" y="796" width="136" height="46" rx="6"/><text class="nm" x="92" y="815">Network</text><text class="bd" x="92" y="832">VNet, private DNS</text>
+<rect class="box" x="168" y="796" width="136" height="46" rx="6"/><text class="nm" x="236" y="815">Secrets, keys</text><text class="bd" x="236" y="832">Key Vault, identities</text>
+<rect class="box" x="312" y="796" width="136" height="46" rx="6"/><text class="nm" x="380" y="815">Monitoring, audit</text><text class="bd" x="380" y="832">App Insights, logs</text>
+<rect class="box" x="456" y="796" width="136" height="46" rx="6"/><text class="nm" x="524" y="815">CI/CD + IaC</text><text class="bd" x="524" y="832">GitHub, Bicep</text>
+<rect class="box" x="600" y="796" width="136" height="46" rx="6"/><text class="nm" x="668" y="815">Backups, purge</text><text class="bd" x="668" y="832">PITR, lifecycle</text>
+</svg>
+<figcaption>Every new version, upload or edit, goes from the browser to the landing account with a SAS the API issues after it claims the version. Defender scans it and Event Grid starts the workflow, which checks size and type, copies the file to the private documents container, runs the indexer, switches the version in Cosmos DB, deletes the old version and pushes status. Not drawn: the workflow's task-hub storage account, the Event Grid dead-letter container, and private endpoints on Cosmos DB, both document stores, AI Search, Azure OpenAI, AI Language and Key Vault inside the VNet.</figcaption>
+</figure>
+
+<h2>To confirm before build</h2>
+<ul>
+<li>AI Search tier that supports shared private links for indexers with skillsets, and the semantic ranker in the chosen region.</li>
+<li>Defender for Storage on-upload scanning publishing results to an Event Grid custom topic, and its per-GB cost at your volumes.</li>
+<li>Durable Functions support on the Flex Consumption plan in the chosen region, or use an Elastic Premium plan for the workflow app.</li>
+<li>API Management Standard v2 networking: VNet integration to the private function app.</li>
+<li>Azure OpenAI model availability and deployment type (Standard or Data Zone) in the chosen region, and quota.</li>
+<li>Whether the client accepts Web PubSub and the landing account outside the WAF, both gated by short-lived tokens.</li>
+</ul>
+<p class="note" style="margin-top:20px">Azure behaviour described here is from knowledge of Azure as of late 2026 and was not checked against current Azure documentation for this review.</p>
+</main>
+</body>
+</html>

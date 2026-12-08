@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knowledge base on Azure: architecture</title>
+<style>
+:root{color-scheme:light dark;--bg:#ffffff;--ink:#1b1b1b;--mute:#5f5a56;--line:#d9d4cf;--edge:#8f8a85;--panel:#f4f6f9;--acc:#0f6cbd;--acct:rgba(15,108,189,.10)}
+@media(prefers-color-scheme:dark){:root{--bg:#121417;--ink:#eef0f3;--mute:#a9b0b8;--line:#33383e;--edge:#7f8790;--panel:#1b1f24;--acc:#479ef5;--acct:rgba(71,158,245,.16)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:40px 24px 64px}
+h1{font-size:34px;line-height:1.15;margin:0 0 8px}
+h2{font-size:24px;margin:44px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+p{max-width:78ch;margin:0 0 12px}
+.lead{font-size:18px}
+.byline{color:var(--mute);font-size:14px;margin-bottom:18px}
+ul,ol{max-width:88ch;padding-left:22px}
+li{margin:0 0 9px}
+code{font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14.5px;min-width:860px}
+th{text-align:left;border-bottom:2px solid var(--ink);padding:8px;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+td:first-child{color:var(--mute)}
+td:nth-child(2){font-weight:600}
+figure{margin:12px 0 0}
+svg{display:block;width:100%;max-width:960px;height:auto}
+svg text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.box{fill:var(--bg);stroke:var(--edge);stroke-width:1.25}
+.box.data{fill:var(--panel)}
+.box.ai{stroke:var(--acc);stroke-width:2;fill:var(--acct)}
+.nm{font-size:12.5px;font-weight:600;fill:var(--ink);text-anchor:middle}
+.bd{font-size:11.5px;fill:var(--mute);text-anchor:middle}
+.lb{font-size:11.5px;fill:var(--mute)}
+.ed{fill:none;stroke:var(--edge);stroke-width:1.25}
+.ah{fill:var(--edge)}
+.band{fill:var(--panel);stroke:var(--line)}
+.ttl{font-size:15px;font-weight:600;fill:var(--ink)}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:13px;color:var(--mute);margin-top:8px}
+.key i{display:inline-block;width:22px;height:12px;border:1.5px solid var(--edge);border-radius:3px;vertical-align:-1px;margin-right:6px;background:var(--bg)}
+.key .d{background:var(--panel)}.key .a{border:2px solid var(--acc);background:var(--acct)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.note{font-size:13.5px;color:var(--mute)}
+@media print{h2{break-after:avoid}table,figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<h1>The knowledge base on Azure, mapped from the AWS design</h1>
+<div class="byline">7 Dec 2026 · Azure deployment of the Bedrock KB architecture, including the review fixes</div>
+<p class="lead">The design carries over to Azure unchanged in its logic. Saved edits are new versions, one conditional write makes a version live, chat only quotes the active version, and every request enters through one firewall. Azure AI Search takes the place of both the Bedrock Knowledge Base and Aurora. Microsoft Entra ID handles sign-in directly, and Web PubSub replaces the WebSocket API and its connections table.</p>
+
+<h2>Architecture</h2>
+<figure>
+<svg viewBox="0 0 760 878" role="img" aria-label="Azure architecture: browser, Entra ID, Front Door with WAF, static website, API Management, Web PubSub, Azure Functions, Cosmos DB, Durable workflow, Event Grid, Blob documents with Defender scanning, Azure AI Search, Azure OpenAI, and operations services">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<text class="ttl" x="16" y="30">One firewall in front, AI Search behind, the version switch in Cosmos DB</text>
+<text class="lb" x="16" y="50">Columns, left to right: people, edge, application, AI and data</text>
+
+<g>
+<path class="ed" d="M156 110H196" marker-end="url(#ah)"/>
+<path class="ed" d="M336 110H372" marker-end="url(#ah)"/>
+<path class="ed" d="M266 142V228" marker-end="url(#ah)"/>
+<path class="ed" d="M86 142V228" marker-end="url(#ah)"/>
+<path class="ed" d="M156 260H196" marker-end="url(#ah)"/>
+<path class="ed" d="M336 260H372" marker-end="url(#ah)"/>
+<path class="ed" d="M512 252H592" marker-end="url(#ah)"/>
+<path class="ed" d="M512 268H572V392H592" marker-end="url(#ah)"/>
+<path class="ed" d="M512 284H532V528H592" marker-end="url(#ah)"/>
+<path class="ed" d="M442 292V368" marker-end="url(#ah)"/>
+<path class="ed" d="M372 276H356V392H336" marker-end="url(#ah)"/>
+<path class="ed" d="M442 508V432" marker-end="url(#ah)"/>
+<path class="ed" d="M512 552H592" marker-end="url(#ah)"/>
+<path class="ed" d="M662 432V508" marker-end="url(#ah)"/>
+<path class="ed" d="M732 416H744V680H732" marker-end="url(#ah)"/>
+<path class="ed" d="M592 680H442V572" marker-end="url(#ah)"/>
+<path class="ed" d="M372 540H300V432" marker-end="url(#ah)"/>
+<path class="ed" d="M16 110H8V400H196" marker-end="url(#ah)"/>
+<path class="ed" d="M86 78V66H752V400H732" marker-end="url(#ah)"/>
+</g>
+
+<text class="lb" x="176" y="102" text-anchor="middle">HTTPS</text>
+<text class="lb" x="354" y="102" text-anchor="middle">app</text>
+<text class="lb" x="274" y="190">/api</text>
+<text class="lb" x="94" y="190">sign in</text>
+<text class="lb" x="176" y="252" text-anchor="middle">JWT</text>
+<text class="lb" x="354" y="252" text-anchor="middle">calls</text>
+<text class="lb" x="552" y="244" text-anchor="middle">answers</text>
+<text class="lb" x="580" y="330">write, SAS</text>
+<text class="lb" x="538" y="466">query,</text><text class="lb" x="538" y="480">delete</text>
+<text class="lb" x="450" y="334">state, cache</text>
+<text class="lb" x="350" y="330" text-anchor="end">stream</text>
+<text class="lb" x="434" y="474" text-anchor="end">status, switch</text>
+<text class="lb" x="552" y="570" text-anchor="middle">index,</text><text class="lb" x="552" y="584" text-anchor="middle">delete</text>
+<text class="lb" x="670" y="468">indexer</text><text class="lb" x="670" y="482">reads</text>
+<text class="lb" x="736" y="620" text-anchor="end">scan result</text>
+<text class="lb" x="552" y="672" text-anchor="middle">start run</text>
+<text class="lb" x="292" y="490" text-anchor="end">status push</text>
+<text class="lb" x="100" y="392" text-anchor="middle">WebSocket</text>
+<text class="lb" x="600" y="58" text-anchor="middle">SAS upload, up to 50 MB</text>
+
+<rect class="box" x="16" y="78" width="140" height="64" rx="8"/><text class="nm" x="86" y="100">Web app</text><text class="bd" x="86" y="118">React</text><text class="bd" x="86" y="132">in the browser</text>
+<rect class="box" x="196" y="78" width="140" height="64" rx="8"/><text class="nm" x="266" y="100">Front Door + WAF</text><text class="bd" x="266" y="118">Premium tier</text><text class="bd" x="266" y="132">app and /api</text>
+<rect class="box data" x="372" y="78" width="140" height="64" rx="8"/><text class="nm" x="442" y="100">Static website</text><text class="bd" x="442" y="118">Storage account</text><text class="bd" x="442" y="132">via Private Link</text>
+<rect class="box" x="16" y="228" width="140" height="64" rx="8"/><text class="nm" x="86" y="250">Entra ID</text><text class="bd" x="86" y="268">SSO, app roles</text><text class="bd" x="86" y="282">Google via B2B</text>
+<rect class="box" x="196" y="228" width="140" height="64" rx="8"/><text class="nm" x="266" y="250">API Management</text><text class="bd" x="266" y="268">validate-jwt,</text><text class="bd" x="266" y="282">rate limits</text>
+<rect class="box" x="372" y="228" width="140" height="64" rx="8"/><text class="nm" x="442" y="250">Azure Functions</text><text class="bd" x="442" y="268">API, SAS, chat,</text><text class="bd" x="442" y="282">PubSub negotiate</text>
+<rect class="box ai" x="592" y="228" width="140" height="64" rx="8"/><text class="nm" x="662" y="250">Azure OpenAI</text><text class="bd" x="662" y="268">Chat + embeddings</text><text class="bd" x="662" y="282">content filters</text>
+<rect class="box" x="196" y="368" width="140" height="64" rx="8"/><text class="nm" x="266" y="390">Web PubSub</text><text class="bd" x="266" y="408">Streamed answers,</text><text class="bd" x="266" y="422">status to users</text>
+<rect class="box data" x="372" y="368" width="140" height="64" rx="8"/><text class="nm" x="442" y="390">Cosmos DB</text><text class="bd" x="442" y="408">Versions, cache,</text><text class="bd" x="442" y="422">gen counter</text>
+<rect class="box data" x="592" y="368" width="140" height="64" rx="8"/><text class="nm" x="662" y="390">Blob documents</text><text class="bd" x="662" y="408">Private, versioned</text><text class="bd" x="662" y="422">Defender scan</text>
+<rect class="box" x="372" y="508" width="140" height="64" rx="8"/><text class="nm" x="442" y="530">Durable workflow</text><text class="bd" x="442" y="548">Ingest, switch,</text><text class="bd" x="442" y="562">clean up, retry</text>
+<rect class="box ai" x="592" y="508" width="140" height="64" rx="8"/><text class="nm" x="662" y="530">Azure AI Search</text><text class="bd" x="662" y="548">Chunk + embed</text><text class="bd" x="662" y="562">hybrid + reranker</text>
+<rect class="box" x="592" y="648" width="140" height="64" rx="8"/><text class="nm" x="662" y="670">Event Grid</text><text class="bd" x="662" y="688">Clean-scan events</text><text class="bd" x="662" y="702">start the workflow</text>
+
+<rect class="band" x="8" y="764" width="744" height="90" rx="8"/>
+<text class="nm" x="24" y="785" style="text-anchor:start">Operations, for every block · private endpoints on every data and AI service</text>
+<rect class="box" x="24" y="796" width="136" height="46" rx="6"/><text class="nm" x="92" y="815">Secrets, keys</text><text class="bd" x="92" y="832">Key Vault, identities</text>
+<rect class="box" x="168" y="796" width="136" height="46" rx="6"/><text class="nm" x="236" y="815">Monitoring</text><text class="bd" x="236" y="832">App Insights, Logs</text>
+<rect class="box" x="312" y="796" width="136" height="46" rx="6"/><text class="nm" x="380" y="815">Audit</text><text class="bd" x="380" y="832">Activity Log</text>
+<rect class="box" x="456" y="796" width="136" height="46" rx="6"/><text class="nm" x="524" y="815">CI/CD + IaC</text><text class="bd" x="524" y="832">GitHub, Bicep</text>
+<rect class="box" x="600" y="796" width="136" height="46" rx="6"/><text class="nm" x="668" y="815">Backups</text><text class="bd" x="668" y="832">Cosmos PITR, Blob</text>
+</svg>
+<div class="key"><span><i></i>Azure service</span><span><i class="d"></i>Stores data</span><span><i class="a"></i>Azure AI (models and search)</span></div>
+<figcaption>Browser traffic for the app and the API enters through Front Door and its WAF. Uploads go straight to Blob Storage with a short-lived SAS. Defender for Storage scans each file and publishes the result to Event Grid, which starts a workflow only for clean files. The workflow sets the blob's metadata (document id, version), has AI Search index it, makes the version live with one conditional write in Cosmos DB, deletes the old version's chunks and blob, and pushes status through Web PubSub. Not drawn: AI Search calls Azure OpenAI for embeddings, and workflow activities write blob metadata and delete old blobs.</figcaption>
+</figure>
+
+<h2>AWS to Azure, service by service</h2>
+<p>Every AWS component in the reviewed design has an Azure counterpart. Two AWS services collapse into one Azure service (AI Search), and two components disappear: the metadata sidecar file and the WebSocket connections table.</p>
+<div class="scroll"><table>
+<thead><tr><th>AWS (reviewed design)</th><th>Azure</th><th>What changes</th></tr></thead>
+<tbody>
+<tr><td>CloudFront + AWS WAF</td><td>Azure Front Door Premium + WAF policy</td><td>Premium is needed for the managed rule sets and Private Link origins. Routes the app and <code>/api</code>.</td></tr>
+<tr><td>S3 web-app bucket</td><td>Storage account static website (or Static Web Apps)</td><td>Origin reached over Private Link from Front Door.</td></tr>
+<tr><td>Cognito federated to Entra ID or Google</td><td>Microsoft Entra ID (app registration, app roles)</td><td>No federation hop for staff. Google users join as B2B guests with Google federation, or through Entra External ID if they are customers.</td></tr>
+<tr><td>API Gateway HTTP API</td><td>Azure API Management (v2 tier)</td><td><code>validate-jwt</code> policy checks the Entra token on every call. Accepts traffic only from your Front Door instance (<code>X-Azure-FDID</code> header check).</td></tr>
+<tr><td>API Gateway WebSocket API + connections table</td><td>Azure Web PubSub</td><td>Connections, users and groups are managed by the service; no connection table. The browser gets a short-lived access URL from a negotiate function.</td></tr>
+<tr><td>Lambda (Python)</td><td>Azure Functions (Python, Flex Consumption)</td><td>Always-ready instances keep the chat function warm. VNet integration reaches private endpoints. One managed identity per function app.</td></tr>
+<tr><td>Step Functions</td><td>Durable Functions</td><td>The instance id is the document id plus version, so a repeated event cannot start a second run. Retries with backoff are built in.</td></tr>
+<tr><td>EventBridge</td><td>Azure Event Grid</td><td>Subscribes to Defender's scan-result events, so only clean files start a run. This also removes the duplicate-event problem.</td></tr>
+<tr><td>DynamoDB</td><td>Azure Cosmos DB for NoSQL (serverless)</td><td>ETag (<code>If-Match</code>) conditional replace for the latest-version check and the version switch. TTL for the answer cache. Continuous backup for point-in-time restore.</td></tr>
+<tr><td>S3 documents bucket + <code>metadata.json</code></td><td>Azure Blob Storage (private) with blob metadata</td><td>Document id and version are blob metadata, mapped to index fields. No sidecar file. The workflow sets them after the scan, not the browser.</td></tr>
+<tr><td>GuardDuty Malware Protection for S3</td><td>Microsoft Defender for Storage, on-upload malware scanning</td><td>Scan result goes to Event Grid and blob index tags.</td></tr>
+<tr><td>Bedrock Knowledge Bases + Aurora pgvector</td><td>Azure AI Search with integrated vectorization</td><td>An indexer and skillset parse (Document Layout skill or text split), chunk and embed. Vector and keyword search live in one index, so Aurora, its Data API and its secret are gone.</td></tr>
+<tr><td>Bedrock Rerank</td><td>AI Search semantic ranker</td><td>Reorders hybrid results inside the same query.</td></tr>
+<tr><td>Claude via Bedrock Converse</td><td>Azure OpenAI in Azure AI Foundry, or Claude in Microsoft Foundry where offered</td><td>The biggest content change. Prompts, citations and the retrieval evaluation must be re-run on the chosen model.</td></tr>
+<tr><td>Titan Text Embeddings V2</td><td>Azure OpenAI <code>text-embedding-3-small</code> or <code>-large</code></td><td>Vectors are not portable: every document is re-embedded at migration.</td></tr>
+<tr><td>Bedrock Guardrails</td><td>Azure OpenAI content filters + Prompt Shields; Azure AI Language for PII masking</td><td>Split across two services instead of one.</td></tr>
+<tr><td>KMS + Secrets Manager</td><td>Azure Key Vault + managed identities</td><td>Managed identities replace almost every secret. Customer-managed keys only if the client requires them.</td></tr>
+<tr><td>CloudWatch + X-Ray</td><td>Azure Monitor, Application Insights, Log Analytics</td><td>Keep model-call logging to metadata, as in the AWS design.</td></tr>
+<tr><td>CloudTrail</td><td>Azure Activity Log + Entra audit logs</td><td>Same purpose.</td></tr>
+<tr><td>AWS CDK + GitHub Actions</td><td>Bicep (or Terraform) + GitHub Actions with OIDC federated credentials</td><td>No stored cloud keys in CI.</td></tr>
+<tr><td>AWS Backup, DynamoDB PITR, Aurora snapshots</td><td>Cosmos DB continuous backup; Blob soft delete and versioning</td><td>AI Search has no backup: the index is rebuilt from the blobs, so the blobs are the record.</td></tr>
+<tr><td>VPC with private subnets, no NAT</td><td>VNet with private endpoints for Blob, Cosmos DB, AI Search, Azure OpenAI and Key Vault</td><td>AI Search reaches private storage and Azure OpenAI through shared private links.</td></tr>
+<tr><td>One AWS account per environment</td><td>One subscription per environment under a management group</td><td>Dev, staging and production as before.</td></tr>
+</tbody></table></div>
+
+<h2>What works differently on Azure</h2>
+<ul>
+<li><b>Ingestion runs per batch, not per document.</b> Bedrock's direct ingestion takes one document. An AI Search indexer runs on demand, one run at a time, and picks up every changed blob. The workflow starts a run and retries when one is already in progress. If the indexer cannot meet the 60-second edit target, the fallback is push mode: a workflow activity calls Document Intelligence and the embedding model, then pushes that version's chunks to the index.</li>
+<li><b>Deletes go to the index directly.</b> The workflow deletes a version's chunks by filtering on document id and version, then deletes the blob. Do not rely on indexer deletion detection for the version switch.</li>
+<li><b>A SAS cannot cap file size or type.</b> S3's presigned POST could; an Azure SAS cannot. The workflow checks size and type after the scan and deletes files over 50 MB or of the wrong type before indexing.</li>
+<li><b>Two endpoints are not behind the WAF:</b> SAS uploads to Blob Storage and Web PubSub connections. Both need a short-lived token from an authenticated API call. If policy requires WAF on all traffic, put Application Gateway with WAF in front of Web PubSub.</li>
+<li><b>Data residency is set by the Azure OpenAI deployment type.</b> A Standard (regional) deployment processes data in the region; Data Zone keeps it within the geography; Global may process it anywhere. Choose before build, the same decision as the Bedrock inference profile.</li>
+<li><b>The region must offer every AI service.</b> Check that the region has the chosen Azure OpenAI models, AI Search with the semantic ranker, the Document Layout skill, Web PubSub and Functions Flex Consumption.</li>
+<li><b>The biggest fixed costs move.</b> On AWS the floor was Aurora. On Azure it is Front Door Premium, the AI Search tier (private networking needs a paid tier) and the API Management tier. Price all three in the Azure pricing calculator before quoting a monthly figure.</li>
+</ul>
+
+<h2>What stays the same</h2>
+<ul>
+<li>New storage key per version, and one conditional write as the version switch.</li>
+<li>Save checks against the latest saved version, so a stale copy gets 409 even while another edit is indexing.</li>
+<li>Answer cache keyed on the question and a knowledge-base generation counter that every switch, upload and delete moves.</li>
+<li>Retrieve 20 chunks, drop any whose version is not active, rerank, answer with citations.</li>
+<li>A failed edit leaves the old version live and removes anything the failed run wrote.</li>
+<li>Environments, CI checks (tests, retrieval evaluation, edit canary, WAF bypass test) and infrastructure as code.</li>
+</ul>
+
+<p class="note" style="margin-top:28px">Service names and capabilities are from knowledge of Azure as of late 2026 and are not checked against current Azure documentation here. Confirm before build: Front Door tier features, AI Search indexer limits and semantic ranker availability in the chosen region, Defender for Storage scan events, Functions Flex Consumption in the region, and which models (Azure OpenAI or Claude in Foundry) the client may use.</p>
+</main>
+</body>
+</html>
