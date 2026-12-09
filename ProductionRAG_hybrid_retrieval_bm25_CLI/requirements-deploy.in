@@ -1,0 +1,17 @@
+# Direct dependencies of the web app (server/, rag/, core/) for deployment.
+# Compile into requirements.lock with hashes (PRE-7), on the target's OS and Python:
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras -c requirements-deploy.constraints.txt -o requirements.lock requirements-deploy.in
+# Install with: pip install --require-hashes --no-deps -r requirements.lock
+# The minimum versions below close known advisories (PRE-8).
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.31
+pypdf>=6.21.4
+faiss-cpu>=1.7.4
+rank-bm25>=0.2.2
+python-dotenv>=1.0.0
+google-genai>=0.7.0
+diskcache>=5.6.0
+numpy>=1.24.0
+rich>=13.0.0
+tqdm>=4.66.0
