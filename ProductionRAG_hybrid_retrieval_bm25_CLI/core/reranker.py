@@ -27,20 +27,32 @@ class Reranker:
             return []
 
         q_vec = self._embed.embed_one(query)
-        texts = [d["text"] for d in docs]
-        doc_vecs = self._embed.embed(texts)
-
-        scores = doc_vecs @ q_vec  # cosine sim (vectors are L2-normalised)
-
-        for doc, score in zip(docs, scores):
-            doc["rerank_score"] = float(score)
-
-        reranked = sorted(docs, key=lambda x: x["rerank_score"], reverse=True)[:top_k]
+        doc_vecs = self._embed.embed([d["text"] for d in docs])
+        reranked = self.rerank_vectors(q_vec, docs, doc_vecs, top_k=top_k)
 
         if show_comparison:
             _print_comparison(docs, reranked, query)
 
         return reranked
+
+    @staticmethod
+    def rerank_vectors(
+        q_vec: np.ndarray,
+        docs: List[Dict[str, Any]],
+        doc_vecs: np.ndarray,
+        top_k: int = cfg.top_k_final,
+    ) -> List[Dict[str, Any]]:
+        """Rerank with vectors the caller already has (no API calls).
+
+        Pass the question vector used for the dense search and the passages'
+        stored index vectors: they are the same embeddings rerank() would fetch.
+        """
+        if not docs:
+            return []
+        scores = doc_vecs @ q_vec  # cosine sim (vectors are L2-normalised)
+        for doc, score in zip(docs, scores):
+            doc["rerank_score"] = float(score)
+        return sorted(docs, key=lambda x: x["rerank_score"], reverse=True)[:top_k]
 
 
 def _print_comparison(before: List[Dict], after: List[Dict], query: str) -> None:

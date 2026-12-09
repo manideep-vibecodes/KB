@@ -185,7 +185,7 @@ export default function Settings() {
   }
 
   const llmNote = (o) => {
-    const def = o.id === meta.default_llm ? 'Default. ' : ''
+    const def = o.id === meta.default_llm ? 'Default, and the fallback when another model is slow or fails. ' : ''
     if (o.available === false) return 'Not available to this API key.'
     if (o.available) return `${def}Tested with your API key.`
     return `${def}Not tested yet.`
@@ -356,7 +356,7 @@ export default function Settings() {
                   <legend>Reranking method</legend>
                   <label className="opt on sm">
                     <input type="radio" name="rr" checked readOnly />
-                    <span className="opt-main"><span className="opt-name fs13">Embedding similarity</span><span className="opt-note">Uses the embedding model again. Its scores equal the meaning-search scores, so it can only re-sort what was found.</span></span>
+                    <span className="opt-main"><span className="opt-name fs13">Embedding similarity</span><span className="opt-note">Compares the question with the passages' stored embeddings, so it makes no extra API calls. Its scores equal the meaning-search scores, so it can only re-sort what was found.</span></span>
                   </label>
                   <label className="opt off sm locked">
                     <input type="radio" name="rr" disabled />

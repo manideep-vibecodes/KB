@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import queue
 import re
 import shutil
 import threading
@@ -52,6 +53,7 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 EMBED_BATCH = 32
 MAX_EXCHANGES = 50
 MODEL_CHECK_MAX_AGE = 24 * 3600
+ANSWER_TIMEOUT_MS = 180_000  # upper bound for one answer request, so abandoned streams end
 INDEX_STAGES = ["Reading text", "Splitting into passages", "Creating embeddings", "Updating both indexes", "Saving to disk"]
 
 # Added after the editable instructions so the UI can always link citations to passages.
@@ -684,39 +686,64 @@ class KnowledgeBase:
                 return
 
         stage_model = f"models/{manifest['embedding_model']}"
+        model = s["llm_model"]
+        fallback = cfg.fallback_llm_model if cfg.fallback_llm_model != model else None
+        fallback_reason: Optional[str] = None
         try:
             yield {"type": "stage", "stage": 0}
-            dense = vs.search(question, top_k=s["top_k_dense"])
+            # Embed the question once: the dense search and the rerank both use this vector.
+            q_vec = get_embedding_model().embed_one(question)
+            dense = vs.search_vector(q_vec, top_k=s["top_k_dense"])
             yield {"type": "stage", "stage": 1}
             sparse = bm.search(question, top_k=s["top_k_sparse"])
             yield {"type": "stage", "stage": 2}
             fused = reciprocal_rank_fusion(dense, sparse, k=s["rrf_k"], top_n=s["top_k_hybrid"])
             if use_rerank:
-                final = self._reranker.rerank(question, [dict(d) for d in fused], top_k=s["top_k_final"], show_comparison=False)
+                docs = [dict(d) for d in fused]
+                # Stored index vectors: same scores as embedding the passages again, no API call.
+                doc_vecs = vs.vectors_for([d["chunk_id"] for d in docs])
+                final = self._reranker.rerank_vectors(q_vec, docs, doc_vecs, top_k=s["top_k_final"])
             else:
                 final = [dict(d) for d in fused[: s["top_k_final"]]]
             yield {"type": "stage", "stage": 3}
 
-            stage_model = s["llm_model"]
+            stage_model = model
             with self.lock:
                 prompt = _build_user_prompt(question, final, self.memory)
             system = s["system_prompt"].strip() + "\n\n" + CITATION_RULE
             parts: List[str] = []
-            stream = self._client.models.generate_content_stream(
-                model=s["llm_model"], contents=prompt,
-                config=genai.types.GenerateContentConfig(system_instruction=system, max_output_tokens=s["max_tokens"]),
-            )
-            for chunk in stream:
-                text = chunk.text
-                if text:
-                    parts.append(text)
-                    yield {"type": "delta", "text": text}
+            events, stop = self._start_answer(model, prompt, system, s["max_tokens"])
+            deadline = time.monotonic() + cfg.fallback_after_s
+            while True:
+                # Wait for the first text only until the deadline when a fallback is still possible.
+                wait = max(0.0, deadline - time.monotonic()) if fallback and not parts else None
+                try:
+                    kind, value = events.get(timeout=wait)
+                except queue.Empty:
+                    stop.set()
+                    fallback_reason = f"{model} wrote nothing in {cfg.fallback_after_s:g} s"
+                    stage_model, fallback = fallback, None
+                    events, stop = self._start_answer(stage_model, prompt, system, s["max_tokens"])
+                    continue
+                if kind == "text":
+                    parts.append(value)
+                    yield {"type": "delta", "text": value}
+                elif kind == "end":
+                    break
+                elif fallback and not parts:
+                    if getattr(value, "code", None) == 404:
+                        self._note_model(model, False)
+                    fallback_reason = f"{model} failed: {friendly_error(value, model)}"
+                    stage_model, fallback = fallback, None
+                    events, stop = self._start_answer(stage_model, prompt, system, s["max_tokens"])
+                else:
+                    raise value
         except Exception as exc:
-            if getattr(exc, "code", None) == 404 and stage_model == s["llm_model"]:
-                self._note_model(s["llm_model"], False)
+            if getattr(exc, "code", None) == 404 and stage_model in (model, cfg.fallback_llm_model):
+                self._note_model(stage_model, False)
             yield {"type": "error", "message": friendly_error(exc, stage_model)}
             return
-        self._note_model(s["llm_model"], True)
+        self._note_model(stage_model, True)
 
         answer = "".join(parts).strip()
         if not answer:
@@ -727,9 +754,40 @@ class KnowledgeBase:
 
         exchange = self._exchange(question, answer, s, use_rerank, manifest, dense, sparse, fused, final)
         exchange["elapsed"] = round(time.perf_counter() - t0, 2)
-        if s["cache_ttl"] > 0:
+        if fallback_reason:
+            exchange.update(model=stage_model, fallback_from=model, fallback_reason=fallback_reason)
+        # A fallback answer is not cached: the cache key names the chosen model.
+        if s["cache_ttl"] > 0 and not fallback_reason:
             self.cache.set(question, {"v": "kb-ui-1", "exchange": exchange}, cache_ctx)  # type: ignore[arg-type]
         yield from self._finish(question, exchange)
+
+    def _start_answer(self, model: str, prompt: str, system: str, max_tokens: int) -> Tuple["queue.Queue[Tuple[str, Any]]", threading.Event]:
+        """Stream an answer on a worker thread so the caller can stop waiting for it.
+
+        The queue receives ("text", str) items, then ("end", None) or ("error", exception).
+        Setting the event makes the worker drop the stream at its next chunk. A worker
+        still waiting for its first chunk ends when ANSWER_TIMEOUT_MS runs out.
+        """
+        events: "queue.Queue[Tuple[str, Any]]" = queue.Queue()
+        stop = threading.Event()
+        config = genai.types.GenerateContentConfig(
+            system_instruction=system, max_output_tokens=max_tokens,
+            http_options=genai.types.HttpOptions(timeout=ANSWER_TIMEOUT_MS),
+        )
+
+        def run() -> None:
+            try:
+                for chunk in self._client.models.generate_content_stream(model=model, contents=prompt, config=config):
+                    if stop.is_set():
+                        return
+                    if chunk.text:
+                        events.put(("text", chunk.text))
+                events.put(("end", None))
+            except Exception as exc:  # handed to the caller, which reports it
+                events.put(("error", exc))
+
+        threading.Thread(target=run, name=f"answer-{model}", daemon=True).start()
+        return events, stop
 
     def _finish(self, question: str, exchange: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
         with self.lock:

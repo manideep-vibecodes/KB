@@ -16,8 +16,8 @@ LLM_CHOICES: List[Dict[str, str]] = [
     {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash"},
     {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash"},
     {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite"},
-    {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash"},
 ]
+# Gemini 2.5 Flash was removed: it returns 404 "no longer available to new users".
 
 # Both return 3,072 dimensions (checked with a real call).
 EMBEDDING_CHOICES: List[Dict[str, Any]] = [
@@ -83,6 +83,9 @@ def load() -> Dict[str, Any]:
             for key in DEFAULTS:
                 if key in saved:
                     values[key] = saved[key]
+            # A model that was removed from the list resets only the model, not every setting.
+            if values["llm_model"] not in {c["id"] for c in LLM_CHOICES}:
+                values["llm_model"] = DEFAULTS["llm_model"]
             validate(values)
         except (ValueError, OSError):
             # A hand-edited file that no longer validates falls back to defaults.

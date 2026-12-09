@@ -32,12 +32,14 @@ class FAISSVectorStore:
                 self.metadata.append({**c.metadata, "chunk_id": c.chunk_id, "text": c.text})
 
     def search(self, query: str, top_k: int = cfg.top_k_dense) -> List[Dict[str, Any]]:
-        model = get_embedding_model()
-        q_vec = model.embed_one(query).reshape(1, -1)
+        return self.search_vector(get_embedding_model().embed_one(query), top_k=top_k)
+
+    def search_vector(self, q_vec: np.ndarray, top_k: int = cfg.top_k_dense) -> List[Dict[str, Any]]:
+        """Search with a question that is already embedded, so callers can reuse the vector."""
         k = min(top_k, self.index.ntotal)
         if k == 0:
             return []
-        scores, indices = self.index.search(q_vec, k)
+        scores, indices = self.index.search(np.asarray(q_vec, dtype=np.float32).reshape(1, -1), k)
         results = []
         for score, idx in zip(scores[0], indices[0]):
             if idx == -1:
@@ -47,6 +49,14 @@ class FAISSVectorStore:
             entry["rank_dense"] = len(results) + 1
             results.append(entry)
         return results
+
+    def vectors_for(self, chunk_ids: List[str]) -> np.ndarray:
+        """Stored (L2-normalised) vectors of the given passages, in the same order.
+
+        Reading them back from the index avoids embedding the passages again.
+        """
+        rows = {m["chunk_id"]: i for i, m in enumerate(self.metadata)}
+        return np.vstack([self.index.reconstruct(rows[cid]) for cid in chunk_ids]).astype(np.float32)
 
     def save(self, directory: Path | str) -> None:
         directory = Path(directory)

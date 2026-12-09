@@ -24,8 +24,14 @@ class Config:
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
     # LLM
-    llm_model: str = "gemini-3.8-flash"
+    # Flash Lite answered in about 0.5 s on the staging VM; 3.8 Flash took 48-148 s
+    # (time queued at Google, not compute) and often returned 503 "high demand".
+    llm_model: str = "gemini-3.5-flash-lite"
     max_tokens: int = 1024
+    # Web app only: when the chosen answer model has written nothing after this
+    # many seconds, or fails before writing anything, answer with fallback_llm_model.
+    fallback_llm_model: str = "gemini-3.5-flash-lite"
+    fallback_after_s: float = 10.0
 
     # Memory
     memory_window: int = 6         # last N turns kept

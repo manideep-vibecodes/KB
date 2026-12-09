@@ -91,7 +91,7 @@ function Turn({ ex, active, onCite }) {
     <div className="turn" id={`turn-${ex.id}`}>
       <div className="q-row"><p className="q-bubble">{ex.question}</p></div>
       <article className="answer-block">
-        <div className="ans-head"><span className="ans-label">Answer</span><span className="mono">{ex.model}</span></div>
+        <div className="ans-head"><span className="ans-label">Answer</span><span className="mono" title={ex.fallback_reason || undefined}>{ex.model}{ex.fallback_from ? ` (fallback: ${ex.fallback_from} was too slow or failed)` : ''}</span></div>
         <div className="answer">
           <CiteMarkdown text={ex.answer} sources={ex.sources} active={active} onCite={(k) => onCite(ex.id, k)} />
         </div>
