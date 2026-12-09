@@ -15,6 +15,7 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -47,7 +48,59 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Knowledge base", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="Knowledge base", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+# ---------------------------------------------------------------- request guards
+# KB_ALLOWED_HOSTS: comma-separated host names this server answers to (no ports).
+ALLOWED_HOSTS = [h.strip().lower() for h in os.environ.get("KB_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+}
+
+
+def _host_only(value: str) -> str:
+    """'Localhost:8001' -> 'localhost'; '[::1]:80' -> '::1'."""
+    value = value.strip().lower()
+    if value.startswith("["):
+        return value[1:].split("]", 1)[0]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+def _request_allowed(method: str, headers) -> Optional[str]:
+    """Return a reason to refuse the request, or None to let it through."""
+    # Host check (PRE-17): stops DNS rebinding.
+    if _host_only(headers.get("host", "")) not in ALLOWED_HOSTS:
+        return "Unknown host."
+    if method in UNSAFE_METHODS:
+        # Cross-site request check (PRE-16). Browsers always send Origin on these
+        # methods; tools such as curl send neither header and are let through.
+        if headers.get("sec-fetch-site", "") in ("cross-site", "same-site"):
+            return "Cross-site requests are not allowed."
+        origin = headers.get("origin")
+        if origin is not None:
+            parts = urlsplit(origin)
+            if origin == "null" or parts.scheme not in ("http", "https") or (parts.hostname or "") not in ALLOWED_HOSTS:
+                return "Cross-site requests are not allowed."
+    return None
+
+
+@app.middleware("http")
+async def guard(request, call_next):
+    reason = _request_allowed(request.method, request.headers)
+    if reason:
+        response = JSONResponse({"detail": {"message": reason}}, status_code=403)
+    else:
+        response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
 
 
 def _kb() -> KnowledgeBase:

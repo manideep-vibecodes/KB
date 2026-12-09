@@ -50,6 +50,11 @@ function summaryText(n, c) {
 function CiteMarkdown({ text, sources, active, onCite, inert = false }) {
   const linked = useMemo(() => text.replace(/\[(\d{1,2})\](?!\()/g, '[$1](#cite-$1)'), [text])
   const components = useMemo(() => ({
+    // Never load images named in an answer: a prompt-injected document could
+    // otherwise leak data in the image URL. Show the alt text instead.
+    img({ alt }) {
+      return alt ? <span className="img-alt">[{alt}]</span> : null
+    },
     a({ href, children }) {
       const m = /^#cite-(\d+)$/.exec(href || '')
       if (!m) return <a className="lnk" href={href} target="_blank" rel="noreferrer noopener">{children}</a>
