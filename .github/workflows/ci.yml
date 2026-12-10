@@ -55,4 +55,4 @@ jobs:
 
       - name: Lint shell scripts
         run: |
-          shellcheck -S warning deployment/ci/*.sh
+          shellcheck -S warning deployment/*.sh deployment/ci/*.sh
