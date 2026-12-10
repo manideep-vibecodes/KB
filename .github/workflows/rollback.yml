@@ -1,0 +1,62 @@
+# Roll staging or production back to a saved backup on the VM, or list the backups. Manual only.
+# Every deploy saves the version it replaces in /var/backups/<service>-<version>-<time>.
+# With no backup named, this restores the newest backup of a different version than the
+# one running. The version being replaced is kept as <...>-replaced, so you can roll forward
+# again by naming it.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment
+        type: choice
+        options: [staging, production]
+        required: true
+      action:
+        description: list = show backups only; rollback = restore one
+        type: choice
+        options: [list, rollback]
+        default: list
+      backup:
+        description: Backup folder to restore, e.g. kb-prod-v0.03-20261210T101500Z (empty = previous version)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}     # never runs at the same time as a deploy
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: ${{ inputs.action }} on ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}     # production needs a reviewer's approval
+    permissions:
+      contents: read
+    steps:
+      - name: Validate inputs
+        env:
+          BACKUP: ${{ inputs.backup }}
+        run: |
+          [[ -z $BACKUP || $BACKUP =~ ^kb-[A-Za-z0-9.-]+$ ]] || { echo "::error::backup must be a folder name like kb-prod-v0.03-..."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run on the VM
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          TARGET: ${{ inputs.environment }}
+          ACTION: ${{ inputs.action }}
+          BACKUP: ${{ inputs.backup }}
+        run: |
+          bash deployment/ci/run-on-vm.sh "$ACTION" "$TARGET" $BACKUP

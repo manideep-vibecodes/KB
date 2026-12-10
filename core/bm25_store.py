@@ -1,5 +1,5 @@
 from __future__ import annotations
-import pickle
+import json
 from pathlib import Path
 from typing import List, Dict, Any
 
@@ -7,6 +7,8 @@ from rank_bm25 import BM25Okapi
 
 from config import cfg
 from core.document_processor import Chunk
+
+BM25_FILE = "bm25.json"
 
 
 def _tokenize(text: str) -> List[str]:
@@ -37,15 +39,14 @@ class BM25Store:
             results.append(entry)
         return results
 
+    # Saved as JSON, never pickle (PRE-20): loading a pickle runs code from the file.
+    # Only the passages are stored; the BM25 statistics are rebuilt from them on load.
     def save(self, directory: Path | str) -> None:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        with open(directory / "bm25.pkl", "wb") as f:
-            pickle.dump({"bm25": self._bm25, "metadata": self._metadata}, f)
+        (directory / BM25_FILE).write_text(json.dumps({"version": 1, "metadata": self._metadata}))
 
     def load(self, directory: Path | str) -> None:
-        directory = Path(directory)
-        with open(directory / "bm25.pkl", "rb") as f:
-            data = pickle.load(f)
-        self._bm25 = data["bm25"]
+        data = json.loads((Path(directory) / BM25_FILE).read_text())
         self._metadata = data["metadata"]
+        self._bm25 = BM25Okapi([_tokenize(m["text"]) for m in self._metadata]) if self._metadata else None

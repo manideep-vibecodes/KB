@@ -9,6 +9,7 @@ import os
 os.environ.setdefault("OMP_NUM_THREADS", "1")  # same as main.py: FAISS and OpenMP on macOS
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
+import asyncio
 import json
 import sys
 import threading
@@ -27,12 +28,13 @@ if str(REPO) not in sys.path:
 if not os.environ.get("GEMINI_API_KEY"):
     raise SystemExit("GEMINI_API_KEY is not set. Add it to the .env file next to main.py.")
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from server.kb import Busy, KnowledgeBase, NotFound
+from server.auth import FAILURE_DELAY_S, REALM, authenticator
+from server.kb import LOCAL_USER, Busy, KnowledgeBase, NotFound
 from server.settings import SettingsError
 
 WEB_DIST = REPO / "web" / "dist"
@@ -44,6 +46,9 @@ kb: Optional[KnowledgeBase] = None
 async def lifespan(_app: FastAPI):
     global kb
     kb = KnowledgeBase()
+    if kb.needs_rebuild:
+        # The index on disk is from before v0.04 (pickle files, never loaded): rebuild it.
+        kb.start_job("reindex")
     threading.Thread(target=kb.check_models, daemon=True).start()
     yield
 
@@ -91,13 +96,39 @@ def _request_allowed(method: str, headers) -> Optional[str]:
     return None
 
 
+# Answers whether the app is up without a login, for deployment checks. It reveals nothing else.
+PUBLIC_PATHS = {"/api/health"}
+
+
+async def _login(request) -> Optional[JSONResponse]:
+    """Set request.state.user, or return the response that refuses the request (PRE-18)."""
+    if not authenticator.enabled:
+        request.state.user = LOCAL_USER
+        return None
+    if request.url.path in PUBLIC_PATHS:
+        request.state.user = None
+        return None
+    if not authenticator.configured():
+        return JSONResponse({"detail": {"message": "Login is turned on, but no users are set up yet."}}, status_code=503)
+    user, wrong = await asyncio.to_thread(authenticator.check, request.headers.get("authorization"))
+    if user is None:
+        if wrong:
+            await asyncio.sleep(FAILURE_DELAY_S)
+        return JSONResponse(
+            {"detail": {"message": "Log in to use the knowledge base."}}, status_code=401,
+            headers={"WWW-Authenticate": f'Basic realm="{REALM}", charset="UTF-8"'},
+        )
+    request.state.user = user
+    return None
+
+
 @app.middleware("http")
 async def guard(request, call_next):
     reason = _request_allowed(request.method, request.headers)
     if reason:
         response = JSONResponse({"detail": {"message": reason}}, status_code=403)
     else:
-        response = await call_next(request)
+        response = await _login(request) or await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
     return response
@@ -122,28 +153,38 @@ class EstimateBody(BaseModel):
     chunk_overlap: int
 
 
+@app.get("/api/health")
+def health():
+    k = _kb()
+    with k.lock:
+        job = dict(k.job or {})
+        ready = k.vs.total_chunks > 0
+    return {"ok": True, "index_ready": ready, "job_running": job.get("state") == "running", "job_error": bool(job.get("error"))}
+
+
 @app.get("/api/status")
-def status():
-    return _kb().status()
+def status(request: Request):
+    return _kb().status(request.state.user)
 
 
 @app.get("/api/conversation")
-def conversation():
-    return _kb().conversation()
+def conversation(request: Request):
+    return _kb().conversation(request.state.user)
 
 
 @app.post("/api/conversation/reset")
-def reset_conversation():
-    return _kb().reset_conversation()
+def reset_conversation(request: Request):
+    return _kb().reset_conversation(request.state.user)
 
 
 @app.post("/api/ask")
-def ask(body: AskBody):
+def ask(body: AskBody, request: Request):
     if len(body.question) > 4000:
         raise _error(422, "Keep questions under 4,000 characters.")
+    user = request.state.user
 
     def lines():
-        for event in _kb().ask(body.question, body.rerank):
+        for event in _kb().ask(body.question, body.rerank, user):
             yield json.dumps(event) + "\n"
 
     return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})

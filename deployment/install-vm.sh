@@ -12,6 +12,7 @@
 #   /opt/<name>         code and .venv, owned by root, read-only to the service
 #   /var/lib/<name>     the only writable folder (files, index, index.tmp, cache, kb)
 #   /etc/<name>/kb.env  GEMINI_API_KEY, root-only (systemd reads it before dropping privileges)
+#   /etc/<name>/users   login names and password hashes, readable by the service (deployment/kb-user.sh)
 # The data folders live in one directory because the app moves files from .index.tmp
 # to .index with os.replace, which fails across separate ReadWritePaths mounts.
 set -euo pipefail
@@ -43,11 +44,19 @@ python3 -m venv "$APP/.venv"
 chown -R root:"$NAME" "$APP/.venv"; chmod -R g-w,o-rwx "$APP/.venv"
 
 # Secret file (DUR-5): created empty once; the operator adds the key.
-install -d -m 700 -o root -g root "$ETC"
+# The folder is readable by the service group for the users file; kb.env stays root-only.
+install -d -m 750 -o root -g "$NAME" "$ETC"
 if [[ ! -f "$ETC/kb.env" ]]; then
   install -m 600 -o root -g root /dev/null "$ETC/kb.env"
   printf '%s\n' "# Add the Gemini key, then: sudo systemctl start $NAME" 'GEMINI_API_KEY=' >> "$ETC/kb.env"
 fi
+chmod 600 "$ETC/kb.env"; chown root:root "$ETC/kb.env"
+
+# Login (PRE-18): with no users, the app refuses every request until one is added.
+if [[ ! -f "$ETC/users" ]]; then
+  install -m 640 -o root -g "$NAME" /dev/null "$ETC/users"
+fi
+chmod 640 "$ETC/users"; chown root:"$NAME" "$ETC/users"
 
 cat > /etc/systemd/system/$NAME.service <<UNIT
 [Unit]
@@ -60,7 +69,7 @@ User=$NAME
 Group=$NAME
 WorkingDirectory=$APP
 EnvironmentFile=$ETC/kb.env
-Environment=OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 KB_ALLOWED_HOSTS=127.0.0.1,localhost
+Environment=OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 KB_ALLOWED_HOSTS=127.0.0.1,localhost KB_USERS_FILE=$ETC/users
 # DUR-4 and DUR-6: localhost only, one worker, no reload.
 ExecStart=$APP/.venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port $PORT --workers 1
 Restart=on-failure
@@ -89,3 +98,4 @@ systemctl daemon-reload
 systemctl enable "$NAME" >/dev/null 2>&1
 if grep -qE '^GEMINI_API_KEY=.+' "$ETC/kb.env"; then systemctl start "$NAME"; echo "started $NAME"; else echo "add the key to $ETC/kb.env, then start $NAME"; fi
 echo "installed $COMMIT as $NAME on 127.0.0.1:$PORT"
+[[ -s "$ETC/users" ]] && grep -qv '^#' "$ETC/users" || echo "no logins yet: sudo bash $APP/deployment/kb-user.sh $NAME add <name>"

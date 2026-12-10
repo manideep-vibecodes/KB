@@ -11,7 +11,7 @@ from rich.markdown import Markdown
 
 from config import cfg
 from core.document_processor import Chunk, load_documents
-from core.vector_store import FAISSVectorStore
+from core.vector_store import FAISSVectorStore, index_exists
 from core.bm25_store import BM25Store
 from core.hybrid_search import HybridSearcher
 from core.reranker import Reranker
@@ -72,7 +72,7 @@ class RAGPipeline:
 
     def ingest(self, paths: List[str | Path], force: bool = False) -> None:
         index_dir = cfg.index_dir
-        if not force and (index_dir / "faiss.index").exists():
+        if not force and index_exists(index_dir):
             console.print("[yellow]Loading existing index...[/]")
             self.vector_store.load(index_dir)
             self.bm25_store.load(index_dir)

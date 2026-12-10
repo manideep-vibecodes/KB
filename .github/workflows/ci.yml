@@ -1,0 +1,58 @@
+# CI: runs the automated pre-deployment checks (deployment/ci/checks.sh) on every push
+# and pull request, and weekly so new advisories are caught (POST-15). Never deploys.
+name: CI
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"      # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Pre-deployment checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TARGET: ci
+      # Open Blockers CI tolerates (none since v0.04). Deployments don't use this list:
+      # whoever runs a deployment names the risks they accept each time.
+      ACCEPTED_RISKS: ${{ vars.CI_ACCEPTED_RISKS || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 0            # PRE-1 scans the whole history
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.12"    # requirements.lock is compiled for 3.12
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install Python packages from the hash-pinned lock (PRE-7, DUR-2)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r requirements.lock
+          .venv/bin/pip check
+          python -m venv /tmp/tools
+          /tmp/tools/bin/pip install -q pip-audit==2.10.1
+
+      - name: Run checks
+        run: |
+          source .venv/bin/activate
+          PIP_AUDIT=/tmp/tools/bin/pip-audit bash deployment/ci/checks.sh
+
+      - name: Lint shell scripts
+        run: |
+          shellcheck -S warning deployment/*.sh deployment/ci/*.sh

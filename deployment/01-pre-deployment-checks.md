@@ -11,7 +11,7 @@ The checks come from the security audits of 2026-12-08 and 2026-12-09. They cove
 - **Blocker if exposed:** a Blocker when the app can be reached from anywhere other than the machine it runs on. Otherwise it's a Warning.
 - **Blocker if shared:** a Blocker when more than one person will use the same deployment. Otherwise it's a Warning.
 - **Warning:** never stops the deployment, but goes in the report.
-- Run commands from the project folder `ProductionRAG_hybrid_retrieval_bm25_CLI/` in bash, unless a check says otherwise.
+- Run commands from the repository root in bash, unless a check says otherwise.
 - "At audit" notes describe the code on 2026-12-09. Re-run each check; don't rely on the note.
 - At the end of each file, report a table with one row per check: ID, result (pass, fail, accepted risk or skipped), and a one-line reason.
 
