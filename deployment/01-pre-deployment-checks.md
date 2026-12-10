@@ -1,6 +1,6 @@
 # 1 of 3: Pre-deployment checks
 
-Run these before anything is deployed. Then run [02-during-deployment-checks.md](02-during-deployment-checks.md) while deploying, and [03-post-deployment-checks.md](03-post-deployment-checks.md) once the new version is live.
+Run these before anything is deployed, then the security audit in [01a-security-audit.md](01a-security-audit.md) and the link checks in [01b-link-checks.md](01b-link-checks.md). Then run [02-during-deployment-checks.md](02-during-deployment-checks.md) while deploying, and [03-post-deployment-checks.md](03-post-deployment-checks.md) once the new version is live.
 
 The checks come from the security audits of 2026-12-08 and 2026-12-09. They cover the CLI (`main.py`, `core/`, `rag/`), the web server (`server/`) and the web UI (`web/`).
 
@@ -177,12 +177,40 @@ At audit: fail. There are no logs beyond uvicorn's access log.
 - A passage ID is the start of an MD5 hash of its text. Identical passages in two documents share an ID and merge during ranking, so a citation can name the wrong document. Security scanners also flag MD5 (Bandit B324), although it isn't used for security here.
 - Indexing jobs add warnings without holding the lock.
 
+## Release and target checks
+
+Added in v0.05. `checks.sh` runs PRE-31, PRE-32 (lock part) and PRE-35. The VM audit (`run-on-vm.sh audit <env> <version> pre`) runs PRE-32 (Python part), PRE-33, PRE-37 and PRE-38, and the post-install audit runs PRE-36.
+
+**PRE-31: The version is recorded (Blocker)**
+Pass: the version being deployed has a row in the README's Versions table. The Deploy workflow also writes it into the release's `VERSION` file, and the VM audit compares that file with the version asked for.
+
+**PRE-32: The lock file matches its inputs and the target (Blocker)**
+Pass: every package in `requirements-deploy.in` is pinned in `requirements.lock`, and the lock's header says Python 3.12, the VM's Python version. A lock that's out of date means the deployment installs something nobody checked.
+
+**PRE-33: The VM has room (Blocker)**
+Pass: at least 2 GB of disk and 1 GB of memory are free, and the service's port is free or already used by that same service.
+
+**PRE-34: Rollback still works with the data (Warning)**
+Pass: the rollback target can read the data the new version leaves behind, or the report says what a rollback costs. At v0.05: backups older than v0.04 expect the old pickle index. Rolling back to one leaves the knowledge base empty until the documents are re-indexed, because the files themselves are kept.
+
+**PRE-35: Saved state fits the new code (Blocker)**
+Pass: the default answer model, the fallback model and the default embedding model are all among the choices the app offers, and every default setting is within its allowed range. Saved settings that no longer fit are reset by `server/settings.py` when it loads.
+
+**PRE-36: The models work with the target's key (Blocker)**
+Pass: after installing, the app's own model check shows the default model and the fallback model as available to the key. Any other offered model that's unavailable is listed as a Warning. This catches the "model no longer available to new users" failure that removed Gemini 2.5 Flash.
+
+**PRE-37: Production follows staging (Blocker, production only)**
+Pass: staging runs the same version, with no `Traceback` or `ERROR` lines in its log since it started.
+
+**PRE-38: The shared VM stays shared (Blocker)**
+Pass: the service name and port don't collide with the other team's `kb` (port 8000), and nothing of theirs is changed: their service, their nginx (SEC-7) and their `kbdeploy` user and sudo rule.
+
 ## What these checks don't cover
 
 Tell the person deploying about these gaps in the final report.
 
 - There's no full scan of indirect Python dependencies until PRE-9 runs against a real lock file. The 2026-12-09 audit only checked the latest version of each direct dependency.
-- No static analysis tool (Bandit, Semgrep) or secrets scanner (gitleaks) has been run on the code.
+- Bandit and gitleaks run in CI since v0.05 (SEC-1, SEC-2). Semgrep and a dynamic scanner such as OWASP ZAP aren't run.
 - `npm audit` and `pip-audit` only know about published advisories. They can't detect a malicious package nobody has reported yet.
 - The cross-site and Host findings were confirmed against a FastAPI app with the same routes, not the full server.
 - Recent Chrome versions ask permission before a public website can reach `localhost` (Local Network Access). That reduces the cross-site risk on a developer's machine, but not in other browsers or once the app is deployed with logins.

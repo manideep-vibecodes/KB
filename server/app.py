@@ -135,7 +135,8 @@ async def guard(request, call_next):
 
 
 def _kb() -> KnowledgeBase:
-    assert kb is not None
+    if kb is None:   # only before startup finishes
+        raise HTTPException(status_code=503, detail={"message": "The knowledge base is still starting."})
     return kb
 
 

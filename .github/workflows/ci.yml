@@ -1,5 +1,6 @@
-# CI: runs the automated pre-deployment checks (deployment/ci/checks.sh) on every push
-# and pull request, and weekly so new advisories are caught (POST-15). Never deploys.
+# CI: runs the automated pre-deployment checks, security audit and link checks
+# (deployment/ci/checks.sh) on every push and pull request, and weekly so new advisories
+# and dead links are caught (POST-15, LNK-2). Never deploys.
 name: CI
 
 on:
@@ -23,6 +24,8 @@ jobs:
     timeout-minutes: 20
     env:
       TARGET: ci
+      # External links are fetched on the weekly and manual runs only, so a slow site can't block a push.
+      LINK_ONLINE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
       # Open Blockers CI tolerates (none since v0.04). Deployments don't use this list:
       # whoever runs a deployment names the risks they accept each time.
       ACCEPTED_RISKS: ${{ vars.CI_ACCEPTED_RISKS || '' }}
@@ -46,12 +49,20 @@ jobs:
           .venv/bin/pip install -q --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r requirements.lock
           .venv/bin/pip check
           python -m venv /tmp/tools
-          /tmp/tools/bin/pip install -q pip-audit==2.10.1
+          /tmp/tools/bin/pip install -q pip-audit==2.10.1 bandit==1.9.4
+
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          v=8.30.1; sum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_x64.tar.gz"
+          echo "$sum  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp/tools/bin gitleaks
 
       - name: Run checks
         run: |
           source .venv/bin/activate
-          PIP_AUDIT=/tmp/tools/bin/pip-audit bash deployment/ci/checks.sh
+          PIP_AUDIT=/tmp/tools/bin/pip-audit BANDIT=/tmp/tools/bin/bandit GITLEAKS=/tmp/tools/bin/gitleaks \
+            bash deployment/ci/checks.sh
 
       - name: Lint shell scripts
         run: |

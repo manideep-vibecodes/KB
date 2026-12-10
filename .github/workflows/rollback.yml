@@ -1,4 +1,5 @@
-# Roll staging or production back to a saved backup on the VM, or list the backups. Manual only.
+# Roll staging or production back to a saved backup on the VM, list the backups, or run the
+# security audit and live link check (deployment/01a and 01b) on its own. Manual only.
 # Every deploy saves the version it replaces in /var/backups/<service>-<version>-<time>.
 # With no backup named, this restores the newest backup of a different version than the
 # one running. The version being replaced is kept as <...>-replaced, so you can roll forward
@@ -14,9 +15,9 @@ on:
         options: [staging, production]
         required: true
       action:
-        description: list = show backups only; rollback = restore one
+        description: list = show backups; rollback = restore one; audit = security audit and link check (changes nothing)
         type: choice
-        options: [list, rollback]
+        options: [list, rollback, audit]
         default: list
       backup:
         description: Backup folder to restore, e.g. kb-prod-v0.03-20261210T101500Z (empty = previous version)
@@ -59,4 +60,8 @@ jobs:
           ACTION: ${{ inputs.action }}
           BACKUP: ${{ inputs.backup }}
         run: |
-          bash deployment/ci/run-on-vm.sh "$ACTION" "$TARGET" $BACKUP
+          if [[ $ACTION == audit ]]; then
+            bash deployment/ci/run-on-vm.sh audit "$TARGET" current post
+          else
+            bash deployment/ci/run-on-vm.sh "$ACTION" "$TARGET" $BACKUP
+          fi

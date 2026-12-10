@@ -8,14 +8,14 @@
 # or to rotate the key (the new public key replaces the old one).
 # It touches nothing else: no other users, services or sudo rules.
 set -euo pipefail
-SRC=${1:?folder with vm-entry.sh, remote-common.sh, remote-deploy.sh, remote-rollback.sh}
+SRC=${1:?folder with vm-entry.sh and the remote-*.sh scripts}
 PUBKEY=${2:?public key line, e.g. "ssh-ed25519 AAAA... github-actions"}
 USER_NAME=kbgha
 HOME_DIR=/var/lib/kbgha
 LIB=/usr/local/lib/kbgha
 
 [[ $PUBKEY =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] || { echo "expected one ssh-ed25519 public key line"; exit 1; }
-for f in vm-entry.sh remote-common.sh remote-deploy.sh remote-rollback.sh; do
+for f in vm-entry.sh remote-common.sh remote-deploy.sh remote-rollback.sh remote-audit.sh; do
   [[ -f $SRC/$f ]] || { echo "missing $SRC/$f"; exit 1; }
 done
 
@@ -23,7 +23,7 @@ id "$USER_NAME" &>/dev/null || useradd --system --home-dir "$HOME_DIR" --create-
 passwd -l "$USER_NAME" >/dev/null
 
 install -d -m 755 -o root -g root "$LIB"
-for f in remote-common.sh remote-deploy.sh remote-rollback.sh; do
+for f in remote-common.sh remote-deploy.sh remote-rollback.sh remote-audit.sh; do
   install -m 644 -o root -g root "$SRC/$f" "$LIB/$f"
 done
 install -m 755 -o root -g root "$SRC/vm-entry.sh" /usr/local/sbin/kbgha-run

@@ -252,7 +252,7 @@ Deploy with [deployment/install-vm.sh](deployment/install-vm.sh), which installs
 
 Before, during, and after every deployment, run the checklists in [deployment/](deployment/):
 
-1. [01-pre-deployment-checks.md](deployment/01-pre-deployment-checks.md)
+1. [01-pre-deployment-checks.md](deployment/01-pre-deployment-checks.md), then the [security audit](deployment/01a-security-audit.md) and the [link checks](deployment/01b-link-checks.md)
 2. [02-during-deployment-checks.md](deployment/02-during-deployment-checks.md)
 3. [03-post-deployment-checks.md](deployment/03-post-deployment-checks.md)
 
@@ -276,12 +276,13 @@ For the one-time VM and GitHub setup, see [deployment/04-github-actions.md](depl
 
 | Version | Changes |
 |---|---|
+| **v0.05** | Pre-deployment security audit (SEC-1 to 16, with gitleaks and Bandit in CI) and link checks (LNK-1 to 7, including a logged-in crawl of the live app); release and target checks PRE-31 to 38; an `audit` action in the Rollback workflow; Bandit fixes |
 | **v0.04** | Login pop-up with per-user conversations and cache; indexes saved as JSON instead of pickle (older indexes are rebuilt automatically); GitHub Actions CI, Deploy and Rollback workflows; project moved to the repository root; MIT license |
 | **v0.03** | Answers in about 1–2 s: Flash Lite by default with automatic fallback, one embedding call per question, reranking from stored vectors, Gemini 2.5 Flash removed |
 | **v0.02** | Font loading fixed under the Content-Security-Policy; VM installer added |
 | **v0.01** | Server hardening (Host and cross-site checks, security headers) and hash-pinned dependency locks |
 
-Each version is a git tag (`v0.01` … `v0.04`).
+Each version is a git tag (`v0.01` … `v0.05`).
 
 ---
 
