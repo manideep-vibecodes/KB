@@ -12,3 +12,4 @@ Before deploying this project to any environment (staging included), run the che
 - Finish every deployment with the final report described at the end of the post-deployment file.
 - Never use `run.sh` to deploy, never copy `.env`, `.index/`, `.cache/` or `.kb/` to a target, and never expose the server beyond localhost without login in front of it.
 - Run the post-deployment checks marked "staging only" on staging, never on production.
+- The GitHub Actions workflows (CI, Deploy, Rollback) automate part of these checks. See [deployment/04-github-actions.md](deployment/04-github-actions.md). The same rules apply: accepted risks are named by ID on each Deploy run, and the manual checks still need a person.

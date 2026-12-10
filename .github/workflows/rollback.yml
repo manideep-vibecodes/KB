@@ -1,0 +1,71 @@
+# Roll staging or production back to a saved backup on the VM, or list the backups. Manual only.
+# Every deploy saves the version it replaces in /var/backups/<service>-<version>-<time>.
+# With no backup named, this restores the newest backup of a different version than the
+# one running. The version being replaced is kept as <...>-replaced, so you can roll forward
+# again by naming it.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment
+        type: choice
+        options: [staging, production]
+        required: true
+      action:
+        description: list = show backups only; rollback = restore one
+        type: choice
+        options: [list, rollback]
+        default: list
+      backup:
+        description: Backup folder to restore, e.g. kb-prod-v0.03-20261210T101500Z (empty = previous version)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}     # never runs at the same time as a deploy
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: ${{ inputs.action }} on ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}     # production needs a reviewer's approval
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Validate inputs
+        env:
+          BACKUP: ${{ inputs.backup }}
+        run: |
+          [[ -z $BACKUP || $BACKUP =~ ^kb-[A-Za-z0-9.-]+$ ]] || { echo "::error::backup must be a folder name like kb-prod-v0.03-..."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906   # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run on the VM
+        env:
+          VM_RESOURCE_GROUP: ${{ vars.VM_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.VM_NAME }}
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+          SERVICE_PORT: ${{ vars.SERVICE_PORT }}
+          ACTION: ${{ inputs.action }}
+          BACKUP: ${{ inputs.backup }}
+        run: |
+          args=("$SERVICE_NAME" "$SERVICE_PORT" "$ACTION")
+          [[ -n $BACKUP ]] && args+=("$BACKUP")
+          bash deployment/ci/run-on-vm.sh remote-rollback.sh "${args[@]}"

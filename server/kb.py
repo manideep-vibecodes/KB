@@ -39,7 +39,7 @@ from core.embeddings import get_embedding_model
 from core.hybrid_search import reciprocal_rank_fusion
 from core.memory import ConversationMemory
 from core.reranker import Reranker
-from core.vector_store import FAISSVectorStore
+from core.vector_store import LEGACY_PICKLES, FAISSVectorStore, index_exists
 from rag.pipeline import _build_user_prompt
 
 from server import evidence as E
@@ -110,6 +110,17 @@ def friendly_error(exc: Exception, model: Optional[str] = None) -> str:
     return f"Something went wrong: {msg[:200]}"
 
 
+LOCAL_USER = "local"   # the user name when login is off (local development)
+
+
+class _Session:
+    """One user's conversation: the memory sent to the model and the answers shown."""
+
+    def __init__(self, window: int) -> None:
+        self.memory = ConversationMemory(window=window)
+        self.exchanges: List[Dict[str, Any]] = []
+
+
 class KnowledgeBase:
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -118,8 +129,9 @@ class KnowledgeBase:
         self.bm = BM25Store()
         self.manifest: Dict[str, Any] = self._empty_manifest()
         self.cache = QueryCache(ttl=max(1, self.settings["cache_ttl"]))
-        self.memory = ConversationMemory(window=self.settings["memory_window"])
-        self.exchanges: List[Dict[str, Any]] = []
+        # One conversation per signed-in user (PRE-19): memory, history and cached answers.
+        self._sessions: Dict[str, _Session] = {}
+        self.needs_rebuild = False   # an index from before v0.04 was found; see _load_index
         self.job: Optional[Dict[str, Any]] = None
         self._client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
         self._reranker = Reranker()
@@ -137,7 +149,14 @@ class KnowledgeBase:
         }
 
     def _load_index(self) -> None:
-        if (INDEX_DIR / "faiss.index").exists():
+        if not index_exists(INDEX_DIR) and (INDEX_DIR / "faiss.index").exists():
+            # Index saved before v0.04 with pickle files. Pickles are never loaded (PRE-20):
+            # keep the document list from the JSON manifest and rebuild from the files.
+            manifest_path = INDEX_DIR / MANIFEST_NAME
+            if manifest_path.exists():
+                self.manifest = json.loads(manifest_path.read_text())
+            self.needs_rebuild = bool(self.manifest["documents"])
+        elif index_exists(INDEX_DIR):
             self.vs.load(INDEX_DIR)
             self.bm.load(INDEX_DIR)
             manifest_path = INDEX_DIR / MANIFEST_NAME
@@ -220,7 +239,7 @@ class KnowledgeBase:
 
     # ------------------------------------------------------------ status
 
-    def status(self) -> Dict[str, Any]:
+    def status(self, user: str = LOCAL_USER) -> Dict[str, Any]:
         with self.lock:
             m = self.manifest
             docs = m["documents"]
@@ -233,14 +252,22 @@ class KnowledgeBase:
                 "embedding_model": m["embedding_model"],
                 "indexed_at": m["indexed_at"],
                 "job": dict(self.job) if self.job else None,
-                "memory": self._memory_view(),
+                "memory": self._memory_view(user),
                 "top_k_final": self.settings["top_k_final"],
                 "rerank": self.settings["rerank"],
                 "llm_model": self.settings["llm_model"],
             }
 
-    def _memory_view(self) -> Dict[str, int]:
-        return {"used": self.memory.num_turns // 2, "window": self.memory.window}
+    def _session(self, user: str) -> "_Session":
+        """The user's conversation, created on first use. Call with self.lock held."""
+        session = self._sessions.get(user)
+        if session is None:
+            session = self._sessions[user] = _Session(self.settings["memory_window"])
+        return session
+
+    def _memory_view(self, user: str) -> Dict[str, int]:
+        memory = self._session(user).memory
+        return {"used": memory.num_turns // 2, "window": memory.window}
 
     # ------------------------------------------------------------ documents
 
@@ -522,7 +549,10 @@ class KnowledgeBase:
             for f in tmp.iterdir():
                 os.replace(f, INDEX_DIR / f.name)
             shutil.rmtree(tmp, ignore_errors=True)
+            for name in LEGACY_PICKLES:   # leftovers from before v0.04, never read again
+                (INDEX_DIR / name).unlink(missing_ok=True)
             self.vs, self.bm, self.manifest = vs, bm, new_manifest
+            self.needs_rebuild = False
             self._apply_index_model()
             self.cache.clear()  # cached answers may cite passages that changed
             job.update(
@@ -564,7 +594,8 @@ class KnowledgeBase:
                 raise Busy("Indexing is running. Save again when it finishes.")
             self.settings = clean
             S.save(clean)
-            self.memory.resize(clean["memory_window"])
+            for session in self._sessions.values():
+                session.memory.resize(clean["memory_window"])
             self.cache._ttl = max(1, clean["cache_ttl"])  # QueryCache has no setter; 0 means skip it
             m = self.manifest
             needs_reindex = bool(m["documents"]) and any(clean[k] != m[k] for k in S.INDEX_KEYS)
@@ -645,24 +676,25 @@ class KnowledgeBase:
 
     # ------------------------------------------------------------ conversation
 
-    def conversation(self) -> Dict[str, Any]:
+    def conversation(self, user: str = LOCAL_USER) -> Dict[str, Any]:
         with self.lock:
-            return {"exchanges": list(self.exchanges), "memory": self._memory_view()}
+            return {"exchanges": list(self._session(user).exchanges), "memory": self._memory_view(user)}
 
-    def reset_conversation(self) -> Dict[str, Any]:
+    def reset_conversation(self, user: str = LOCAL_USER) -> Dict[str, Any]:
         with self.lock:
-            self.memory.clear()
-            self.exchanges.clear()
-            return {"exchanges": [], "memory": self._memory_view()}
+            session = self._session(user)
+            session.memory.clear()
+            session.exchanges.clear()
+            return {"exchanges": [], "memory": self._memory_view(user)}
 
-    def ask(self, question: str, rerank: Optional[bool] = None) -> Iterator[Dict[str, Any]]:
+    def ask(self, question: str, rerank: Optional[bool] = None, user: str = LOCAL_USER) -> Iterator[Dict[str, Any]]:
         """Answer a question, yielding progress events, text as it is written, then the result."""
         question = question.strip()
         t0 = time.perf_counter()
         with self.lock:
             s = dict(self.settings)
             vs, bm, manifest = self.vs, self.bm, self.manifest
-            memory_text = self.memory.format_for_prompt()
+            memory_text = self._session(user).memory.format_for_prompt()
         use_rerank = s["rerank"] if rerank is None else bool(rerank)
         if not question:
             yield {"type": "error", "message": "Type a question first."}
@@ -675,14 +707,14 @@ class KnowledgeBase:
             "v": "kb-ui-1", "llm": s["llm_model"], "max": s["max_tokens"],
             "k": [s["top_k_dense"], s["top_k_sparse"], s["top_k_hybrid"], s["top_k_final"], s["rrf_k"]],
             "rerank": use_rerank, "prompt": _sha(s["system_prompt"]), "index": manifest["indexed_at"],
-            "memory": _sha(memory_text),
+            "memory": _sha(memory_text), "user": user,   # cached answers are per user (PRE-19)
         }, sort_keys=True)
         if s["cache_ttl"] > 0:
             hit: Any = self.cache.get(question, cache_ctx)  # diskcache stores any picklable value
             if isinstance(hit, dict) and hit.get("v") == "kb-ui-1":
                 exchange = {**hit["exchange"], "id": uuid.uuid4().hex[:12], "cached": True,
                             "elapsed": round(time.perf_counter() - t0, 2), "created_at": now_iso()}
-                yield from self._finish(question, exchange)
+                yield from self._finish(question, exchange, user)
                 return
 
         stage_model = f"models/{manifest['embedding_model']}"
@@ -709,7 +741,7 @@ class KnowledgeBase:
 
             stage_model = model
             with self.lock:
-                prompt = _build_user_prompt(question, final, self.memory)
+                prompt = _build_user_prompt(question, final, self._session(user).memory)
             system = s["system_prompt"].strip() + "\n\n" + CITATION_RULE
             parts: List[str] = []
             events, stop = self._start_answer(model, prompt, system, s["max_tokens"])
@@ -759,7 +791,7 @@ class KnowledgeBase:
         # A fallback answer is not cached: the cache key names the chosen model.
         if s["cache_ttl"] > 0 and not fallback_reason:
             self.cache.set(question, {"v": "kb-ui-1", "exchange": exchange}, cache_ctx)  # type: ignore[arg-type]
-        yield from self._finish(question, exchange)
+        yield from self._finish(question, exchange, user)
 
     def _start_answer(self, model: str, prompt: str, system: str, max_tokens: int) -> Tuple["queue.Queue[Tuple[str, Any]]", threading.Event]:
         """Stream an answer on a worker thread so the caller can stop waiting for it.
@@ -789,13 +821,14 @@ class KnowledgeBase:
         threading.Thread(target=run, name=f"answer-{model}", daemon=True).start()
         return events, stop
 
-    def _finish(self, question: str, exchange: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
+    def _finish(self, question: str, exchange: Dict[str, Any], user: str) -> Iterator[Dict[str, Any]]:
         with self.lock:
-            self.memory.add("user", question)
-            self.memory.add("assistant", exchange["answer"])
-            self.exchanges.append(exchange)
-            del self.exchanges[:-MAX_EXCHANGES]
-            memory = self._memory_view()
+            session = self._session(user)
+            session.memory.add("user", question)
+            session.memory.add("assistant", exchange["answer"])
+            session.exchanges.append(exchange)
+            del session.exchanges[:-MAX_EXCHANGES]
+            memory = self._memory_view(user)
         yield {"type": "done", "exchange": exchange, "memory": memory}
 
     def _exchange(self, question, answer, s, use_rerank, manifest, dense, sparse, fused, final) -> Dict[str, Any]:

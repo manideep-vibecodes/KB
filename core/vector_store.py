@@ -1,6 +1,5 @@
 from __future__ import annotations
 import json
-import pickle
 from pathlib import Path
 from typing import List, Tuple, Dict, Any
 
@@ -10,6 +9,16 @@ import numpy as np
 from config import cfg
 from core.document_processor import Chunk
 from core.embeddings import get_embedding_model
+
+METADATA_FILE = "metadata.json"
+# Files written by versions before v0.04. They are never loaded; the index is rebuilt instead.
+LEGACY_PICKLES = ("metadata.pkl", "bm25.pkl")
+
+
+def index_exists(directory: Path | str) -> bool:
+    """True when the directory holds an index in the current (JSON) format."""
+    directory = Path(directory)
+    return (directory / "faiss.index").exists() and (directory / METADATA_FILE).exists()
 
 
 class FAISSVectorStore:
@@ -62,16 +71,15 @@ class FAISSVectorStore:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         faiss.write_index(self.index, str(directory / "faiss.index"))
-        with open(directory / "metadata.pkl", "wb") as f:
-            pickle.dump({"metadata": self.metadata, "texts": self.texts}, f)
+        # JSON, never pickle (PRE-20): loading a pickle runs code from the file.
+        (directory / METADATA_FILE).write_text(json.dumps({"version": 1, "metadata": self.metadata}))
 
     def load(self, directory: Path | str) -> None:
         directory = Path(directory)
+        data = json.loads((directory / METADATA_FILE).read_text())
         self.index = faiss.read_index(str(directory / "faiss.index"))
-        with open(directory / "metadata.pkl", "rb") as f:
-            data = pickle.load(f)
         self.metadata = data["metadata"]
-        self.texts = data["texts"]
+        self.texts = [m["text"] for m in self.metadata]
 
     @property
     def total_chunks(self) -> int:

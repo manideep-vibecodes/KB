@@ -1,0 +1,194 @@
+# Deploy a version tag (v0.04, ...) to staging or production. Manual only.
+#
+# 1. checks  - the automated pre-deployment checks, against the tagged commit
+# 2. build   - builds the release once per version and attaches it to the GitHub Release;
+#              later deployments of the same version reuse that exact file
+# 3. deploy  - waits for the environment's approval rules, signs in to Azure with OIDC
+#              and runs deployment/ci/remote-deploy.sh on the VM, which installs,
+#              runs the post-deployment checks and rolls back on a failed Blocker
+#
+# One-time setup: deployment/04-github-actions.md
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        required: true
+      version:
+        description: Version tag to deploy, e.g. v0.04 (must be on the Staging branch)
+        type: string
+        required: true
+      accepted_risks:
+        description: Failed Blocker check IDs you accept for this deployment, e.g. PRE-19,PRE-20
+        type: string
+        required: false
+        default: ""
+      manual_checks_confirmed:
+        description: I confirm PRE-2, PRE-3, PRE-5, PRE-6 and PRE-15 (see deployment/01-pre-deployment-checks.md)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  checks:
+    name: Pre-deployment checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.ref.outputs.commit }}
+    steps:
+      - name: Validate inputs
+        env:
+          TARGET: ${{ inputs.environment }}
+          CONFIRMED: ${{ inputs.manual_checks_confirmed }}
+          ACCEPTED: ${{ inputs.accepted_risks }}
+        run: |
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::version must look like v0.04"; exit 1; }
+          [[ $ACCEPTED =~ ^[A-Za-z0-9,\ -]*$ ]] || { echo "::error::accepted_risks may only list check IDs"; exit 1; }
+          if [[ $TARGET == production && $CONFIRMED != true ]]; then
+            echo "::error::Production needs the manual checks (PRE-2, 3, 5, 6, 15) confirmed."; exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag is a commit on Staging (DUR-1)
+        id: ref
+        run: |
+          commit=$(git rev-parse "refs/tags/$VERSION^{commit}")
+          git merge-base --is-ancestor "$commit" origin/Staging \
+            || { echo "::error::$VERSION ($commit) is not on the Staging branch"; exit 1; }
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+          echo "Deploying **$VERSION** = \`$commit\`" >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install Python packages from the hash-pinned lock
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r requirements.lock
+          .venv/bin/pip check
+          python -m venv /tmp/tools
+          /tmp/tools/bin/pip install -q pip-audit==2.10.1
+
+      - name: Run checks
+        env:
+          TARGET: ${{ inputs.environment }}
+          ACCEPTED_RISKS: ${{ inputs.accepted_risks }}
+        run: |
+          source .venv/bin/activate
+          PIP_AUDIT=/tmp/tools/bin/pip-audit bash deployment/ci/checks.sh
+
+  build:
+    name: Build release
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write             # create the GitHub Release and upload the file
+    outputs:
+      url: ${{ steps.release.outputs.url }}
+      sha256: ${{ steps.release.outputs.sha256 }}
+    env:
+      COMMIT: ${{ needs.checks.outputs.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ needs.checks.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Reuse or build the release file
+        id: release
+        run: |
+          asset="kb-$VERSION.tgz"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$VERSION/$asset"
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | grep -qx "$asset"; then
+            echo "Reusing the $asset already attached to the $VERSION release."
+            gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir .
+          else
+            # Same steps as the manual release build (deployment/02-during-deployment-checks.md, DUR-2, DUR-3).
+            mkdir build
+            git -c core.autocrlf=false archive --format=tar "$COMMIT" | tar -x -C build
+            (cd build/web && npm ci --no-audit --no-fund --ignore-scripts && npm run build && rm -rf node_modules)
+            rm -rf build/Arch_Docs build/run.sh build/.github build/.env build/.index build/.cache build/.kb
+            find build \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} +
+            echo "$VERSION $COMMIT" > build/VERSION
+            tar -C build --owner=0 --group=0 --numeric-owner -czf "$asset" .
+            gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+              || gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
+                   --notes "Release file built by the Deploy workflow from $COMMIT."
+            gh release upload "$VERSION" "$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+          sha=$(sha256sum "$asset" | cut -d' ' -f1)
+          echo "url=$url" >>"$GITHUB_OUTPUT"
+          echo "sha256=$sha" >>"$GITHUB_OUTPUT"
+          echo "Release file: \`$asset\`, sha256 \`$sha\`" >>"$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    needs: [checks, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}     # production waits here for a reviewer's approval
+    permissions:
+      contents: read
+      id-token: write             # OIDC sign-in to Azure; no stored Azure secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ needs.checks.outputs.commit }}
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906   # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install, check, roll back on failure
+        env:
+          VM_RESOURCE_GROUP: ${{ vars.VM_RESOURCE_GROUP }}
+          VM_NAME: ${{ vars.VM_NAME }}
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+          SERVICE_PORT: ${{ vars.SERVICE_PORT }}
+          URL: ${{ needs.build.outputs.url }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          COMMIT: ${{ needs.checks.outputs.commit }}
+        run: |
+          bash deployment/ci/run-on-vm.sh remote-deploy.sh \
+            "$URL" "$SHA256" "$COMMIT" "$SERVICE_NAME" "$SERVICE_PORT" "$VERSION"
+
+      - name: Final report reminder
+        if: always()
+        run: |
+          {
+            echo "### Still to do by a person"
+            echo "- Staging only: POST-7, POST-8, POST-9, POST-11 and POST-12 (they upload test files or call the model)."
+            echo "- If this was a first install, build the index from the approved documents (DUR-8)."
+            echo "- Write the final report: this summary plus the gaps in 01-pre-deployment-checks.md."
+          } >>"$GITHUB_STEP_SUMMARY"
