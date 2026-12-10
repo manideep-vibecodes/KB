@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2034  # variables here are used by remote-deploy.sh and remote-rollback.sh, run after this file
 # Shared helpers for remote-deploy.sh and remote-rollback.sh.
-# The workflows concatenate this file with one of them and run the result on the VM
-# as root through `az vm run-command invoke`. Output lines starting with CHECK| and
+# vm-entry.sh concatenates this file with one of them and runs the result on the VM
+# as root (/usr/local/sbin/kbgha-run). Output lines starting with CHECK| and
 # RESULT= are parsed by deployment/ci/run-on-vm.sh.
 set -uo pipefail
 export LC_ALL=C

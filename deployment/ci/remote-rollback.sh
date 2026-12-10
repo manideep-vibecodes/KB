@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154  # runs after remote-common.sh, which defines the helpers and variables
-# Roll back to a saved backup on the VM. Runs after remote-common.sh, as root, via az vm run-command.
+# Roll back to a saved backup on the VM. Runs after remote-common.sh, as root, via /usr/local/sbin/kbgha-run.
 # Arguments: <service name> <port> <list|rollback> [backup folder name]
 # Without a backup name, it restores the newest backup whose version differs from the running
 # one, skipping "-replaced" snapshots (those are what a rollback replaced; restore them by name).

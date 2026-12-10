@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154  # runs after remote-common.sh, which defines the helpers and variables
-# Deploy a release on the VM. Runs after remote-common.sh, as root, via az vm run-command.
+# Deploy a release on the VM. Runs after remote-common.sh, as root, via /usr/local/sbin/kbgha-run.
 # Arguments: <release URL> <sha256> <full commit SHA> <service name> <port> <version>
 URL=${1:-}; SHA256=${2:-}; COMMIT=${3:-}; NAME=${4:-}; PORT=${5:-}; VERSION=${6:-}
 

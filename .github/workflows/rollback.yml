@@ -39,7 +39,6 @@ jobs:
     environment: ${{ inputs.environment }}     # production needs a reviewer's approval
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Validate inputs
         env:
@@ -51,21 +50,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906   # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
       - name: Run on the VM
         env:
-          VM_RESOURCE_GROUP: ${{ vars.VM_RESOURCE_GROUP }}
-          VM_NAME: ${{ vars.VM_NAME }}
-          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
-          SERVICE_PORT: ${{ vars.SERVICE_PORT }}
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          TARGET: ${{ inputs.environment }}
           ACTION: ${{ inputs.action }}
           BACKUP: ${{ inputs.backup }}
         run: |
-          args=("$SERVICE_NAME" "$SERVICE_PORT" "$ACTION")
-          [[ -n $BACKUP ]] && args+=("$BACKUP")
-          bash deployment/ci/run-on-vm.sh remote-rollback.sh "${args[@]}"
+          bash deployment/ci/run-on-vm.sh "$ACTION" "$TARGET" $BACKUP

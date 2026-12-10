@@ -266,9 +266,9 @@ The repository has three workflows. None of them deploys automatically.
 - **Deploy** installs a version tag on staging or production when started by hand. Production also needs a reviewer's approval. Deploy rolls back by itself if a post-deployment Blocker fails.
 - **Rollback** lists the backups on the VM, or restores one.
 
-GitHub signs in to Azure with OIDC and runs the install through `az vm run-command`, so no SSH key or Azure secret is stored in GitHub.
+Deploy and Rollback connect to the VM over SSH with a key that can run only one fixed script there. That script accepts just an environment, a version and a checksum, and installs only releases from this repository.
 
-For the one-time Azure and GitHub setup, see [deployment/04-github-actions.md](deployment/04-github-actions.md).
+For the one-time VM and GitHub setup, see [deployment/04-github-actions.md](deployment/04-github-actions.md).
 
 ---
 

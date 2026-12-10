@@ -3,9 +3,10 @@
 # 1. checks  - the automated pre-deployment checks, against the tagged commit
 # 2. build   - builds the release once per version and attaches it to the GitHub Release;
 #              later deployments of the same version reuse that exact file
-# 3. deploy  - waits for the environment's approval rules, signs in to Azure with OIDC
-#              and runs deployment/ci/remote-deploy.sh on the VM, which installs,
-#              runs the post-deployment checks and rolls back on a failed Blocker
+# 3. deploy  - waits for the environment's approval rules, then asks the VM over SSH to
+#              deploy. The deploy key can only run /usr/local/sbin/kbgha-run, which
+#              downloads the release, installs it, runs the post-deployment checks and
+#              rolls back on a failed Blocker
 #
 # One-time setup: deployment/04-github-actions.md
 name: Deploy
@@ -157,31 +158,22 @@ jobs:
     environment: ${{ inputs.environment }}     # production waits here for a reviewer's approval
     permissions:
       contents: read
-      id-token: write             # OIDC sign-in to Azure; no stored Azure secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           ref: ${{ needs.checks.outputs.commit }}
           persist-credentials: false
 
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906   # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
       - name: Install, check, roll back on failure
         env:
-          VM_RESOURCE_GROUP: ${{ vars.VM_RESOURCE_GROUP }}
-          VM_NAME: ${{ vars.VM_NAME }}
-          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
-          SERVICE_PORT: ${{ vars.SERVICE_PORT }}
-          URL: ${{ needs.build.outputs.url }}
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          TARGET: ${{ inputs.environment }}
           SHA256: ${{ needs.build.outputs.sha256 }}
           COMMIT: ${{ needs.checks.outputs.commit }}
         run: |
-          bash deployment/ci/run-on-vm.sh remote-deploy.sh \
-            "$URL" "$SHA256" "$COMMIT" "$SERVICE_NAME" "$SERVICE_PORT" "$VERSION"
+          bash deployment/ci/run-on-vm.sh deploy "$TARGET" "$VERSION" "$SHA256" "$COMMIT"
 
       - name: Final report reminder
         if: always()

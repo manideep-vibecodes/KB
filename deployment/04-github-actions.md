@@ -13,10 +13,10 @@ The scripts behind them are in [deployment/ci/](ci/):
 | Script | Purpose |
 |---|---|
 | `checks.sh` | Automated PRE checks plus a smoke test |
-| `remote-common.sh` | Helpers used on the VM |
-| `remote-deploy.sh` | Deploy steps run on the VM |
-| `remote-rollback.sh` | Rollback steps run on the VM |
-| `run-on-vm.sh` | Sends a script to the VM and reports its results |
+| `run-on-vm.sh` | Connects to the VM over SSH, sends the command's arguments and reports the results |
+| `vm-entry.sh` | Installed on the VM as `/usr/local/sbin/kbgha-run`: the only command the deploy key can run |
+| `remote-common.sh`, `remote-deploy.sh`, `remote-rollback.sh` | Installed on the VM in `/usr/local/lib/kbgha/`: the deploy and rollback steps |
+| `setup-ssh-deploy.sh` | One-time setup on the VM: the `kbgha` user, its key and the scripts above |
 
 ## How a deployment works
 
@@ -32,14 +32,24 @@ The scripts behind them are in [deployment/ci/](ci/):
    - It's attached to the GitHub Release for that tag.
 
    Later deployments of the same version reuse that exact file, so production gets the same bytes staging was tested with.
-3. **Deploy.** GitHub signs in to Azure with OIDC; no Azure password or key is stored in GitHub. It then uses `az vm run-command` to run `remote-deploy.sh` on the VM as root, which:
-   - Downloads the release file and checks its SHA-256.
+3. **Deploy.** GitHub connects to the VM over SSH as the user `kbgha`. That key can run only `/usr/local/sbin/kbgha-run`, through sudo. GitHub sends just the arguments (environment, version, checksum, commit) and never code. The VM decides which service each environment means (`staging` → `kb-staging` on 8001, `production` → `kb-prod` on 8002), and then:
+   - Downloads the release file, only from this repository's GitHub Releases, and checks its SHA-256.
    - Saves the running version to `/var/backups/<service>-<version>-<time>` and keeps the newest 3 backups.
    - Runs `deployment/install-vm.sh` from inside the release.
    - Runs DUR-4, DUR-9, POST-1, POST-2, POST-6 and POST-10 on the VM, and checks that the expected version is running.
    - If a Blocker fails, restores the backup it just made.
 
-No SSH port has to be open to GitHub.
+Port 22 on the VM must stay reachable from GitHub's runners. If SSH is ever limited to certain IP addresses, deployments stop working.
+
+#### What the deploy key can and can't do
+
+| It can | It can't |
+|---|---|
+| `deploy <staging\|production> <version> <sha256> <commit>` | Open a shell, run any other command, or use port forwarding (`restrict` in `authorized_keys`) |
+| `rollback <env> [backup]` and `list <env>` | Touch any other service, including `kb`, which belongs to another team |
+| Install a release published in this repository's GitHub Releases | Install anything from anywhere else, or a file whose checksum differs |
+
+Each command is logged in `/var/log/kbgha.log` on the VM, and only one deploy or rollback runs at a time.
 
 Checks that need a person still need one:
 - PRE-2, 3, 5, 6 and 15: tick **manual_checks_confirmed**. Production refuses to run without it.
@@ -63,36 +73,17 @@ The Deploy workflow can only deploy tags that include `deployment/ci/`, which me
 
 ## One-time setup
 
-### 1. Azure: an identity GitHub can sign in as
+### 1. The VM: a deploy user and key (done 2026-12-10)
 
-Run these once, as someone allowed to create app registrations and role assignments on the VM.
+You need admin rights inside the VM (sudo), but no Azure role. From a machine that can already SSH to the VM:
 
 ```bash
-SUB=<subscription id>; RG=<resource group>; VM=<vm name>; REPO=manideep-vibecodes/KB
-az ad app create --display-name kb-github-deploy --query appId -o tsv          # -> APP_ID
-az ad sp create --id <APP_ID>
-
-# Trust GitHub's OIDC tokens, but only for this repo's two environments.
-for env in staging production; do
-  az ad app federated-credential create --id <APP_ID> --parameters "{
-    \"name\": \"github-$env\",
-    \"issuer\": \"https://token.actions.githubusercontent.com\",
-    \"subject\": \"repo:$REPO:environment:$env\",
-    \"audiences\": [\"api://AzureADTokenExchange\"] }"
-done
-
-# Least privilege: read the VM and run commands on it, on this one VM only.
-az role definition create --role-definition "{
-  \"Name\": \"KB VM Run Command\",
-  \"Actions\": [\"Microsoft.Compute/virtualMachines/read\",
-                \"Microsoft.Compute/virtualMachines/runCommand/action\",
-                \"Microsoft.Compute/locations/operations/read\"],
-  \"AssignableScopes\": [\"/subscriptions/$SUB/resourceGroups/$RG\"] }"
-az role assignment create --assignee <APP_ID> --role "KB VM Run Command" \
-  --scope "/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Compute/virtualMachines/$VM"
+ssh-keygen -t ed25519 -N "" -C github-actions-kb-deploy -f gha_deploy_key        # never commit this
+scp deployment/ci/{vm-entry.sh,remote-common.sh,remote-deploy.sh,remote-rollback.sh,setup-ssh-deploy.sh} <vm>:/tmp/kbgha/
+ssh <vm> "sudo bash /tmp/kbgha/setup-ssh-deploy.sh /tmp/kbgha '$(cat gha_deploy_key.pub)'"
 ```
 
-Running commands on a VM is equivalent to root on it. Keep this identity limited to the one VM, and keep the production approval rule below in place.
+The script prints the VM's host key line for step 2. Re-run it after changing any of the scripts it installs. To rotate the key, re-run it with a new public key and replace the secret in GitHub.
 
 ### 2. GitHub: two environments
 
@@ -102,17 +93,11 @@ In the repo, go to **Settings → Environments** and create `staging` and `produ
 |---|---|---|
 | Required reviewers | optional | **at least one person** |
 | Deployment branches and tags | `Staging` branch, tags `v*` | `Staging` branch, tags `v*` |
-| Variable `AZURE_CLIENT_ID` | APP_ID | APP_ID |
-| Variable `AZURE_TENANT_ID` | tenant id | tenant id |
-| Variable `AZURE_SUBSCRIPTION_ID` | subscription id | subscription id |
-| Variable `VM_RESOURCE_GROUP` | the VM's resource group | the VM's resource group |
-| Variable `VM_NAME` | the VM's name | the VM's name |
-| Variable `SERVICE_NAME` | `kb-staging` | `kb-prod` |
-| Variable `SERVICE_PORT` | `8001` | `8002` |
+| Secret `VM_SSH_KEY` | the whole private key file `gha_deploy_key` | the same |
+| Variable `VM_HOST` | the VM's IP address | the same |
+| Variable `VM_SSH_KNOWN_HOSTS` | `<VM IP> ssh-ed25519 AAAA...` (from step 1) | the same |
 
-These are plain variables, not secrets, because none of them grants access by itself. The Gemini key is never given to GitHub.
-
-The service name must start with `kb-`. The scripts refuse to touch any other service, including `kb`, which belongs to another team.
+The key is an environment secret, so production's copy is released to a run only after a reviewer approves it. `VM_SSH_KNOWN_HOSTS` pins the VM's identity: the connection fails if anything else answers at that address. The Gemini key is never given to GitHub.
 
 Optionally, set a repository variable `CI_ACCEPTED_RISKS` to list open Blockers CI should tolerate (default: none).
 
