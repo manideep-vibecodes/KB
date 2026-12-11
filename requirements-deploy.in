@@ -5,7 +5,7 @@
 # The minimum versions below close known advisories (PRE-8).
 fastapi>=0.115
 uvicorn>=0.30
-python-multipart>=0.0.31
+python-multipart>=0.0.34
 pypdf>=6.21.4
 faiss-cpu>=1.16.0
 rank-bm25>=0.2.2
