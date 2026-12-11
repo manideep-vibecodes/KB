@@ -1,5 +1,5 @@
 # Newest releases older than 7 days on 2026-12-09 (PRE-10). Used with requirements-deploy.in.
-cryptography<=50.0.2
+cryptography<=51.0.1
 faiss-cpu<=1.16.0
 fastapi<=0.165.0
 google-auth<=2.63.2
