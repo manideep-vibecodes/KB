@@ -131,7 +131,10 @@ async def guard(request, call_next):
     if reason:
         response = JSONResponse({"detail": {"message": reason}}, status_code=403)
     else:
-        response = await _login(request) or await call_next(request)
+        response = await _login(request)
+        if response is None:
+            telemetry.set_user(request.state.user)
+            response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
     return response

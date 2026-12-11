@@ -151,7 +151,7 @@ Changing the embedding model, chunk size, or overlap rebuilds the index, and the
 | `GEMINI_API_KEY` | Required. Read from `.env` or the environment. |
 | `KB_ALLOWED_HOSTS` | Comma-separated Host names the server accepts. Default: `127.0.0.1,localhost`. |
 | `KB_USERS_FILE` | Path to the users file. When set, every page and API call needs a login. Unset means no login (local development). |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional. Sends request traces to SigNoz or another OpenTelemetry backend, for example `http://127.0.0.1:4318`. Unset means no tracing. See [server/telemetry.py](server/telemetry.py). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional. Sends request traces (with the logged-in username) to SigNoz or another OpenTelemetry backend, for example `http://127.0.0.1:4318`. Unset means no tracing. See [server/telemetry.py](server/telemetry.py). |
 | `OTEL_SERVICE_NAME` | Name the traces are filed under, for example `kb-prod`. Default: `kb`. |
 
 ---
@@ -278,6 +278,7 @@ For the one-time VM and GitHub setup, see [deployment/04-github-actions.md](depl
 
 | Version | Changes |
 |---|---|
+| **v0.07** | Traces carry the logged-in username (`enduser.id`), so SigNoz can filter requests by user; failed logins record no name |
 | **v0.06** | Optional request tracing with OpenTelemetry for SigNoz (method, path, status and timing; no questions, answers or logins), off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
 | **v0.05** | Pre-deployment security audit (SEC-1 to 16, with gitleaks and Bandit in CI) and link checks (LNK-1 to 7, including a logged-in crawl of the live app); release and target checks PRE-31 to 38; an `audit` action in the Rollback workflow; Bandit fixes |
 | **v0.04** | Login pop-up with per-user conversations and cache; indexes saved as JSON instead of pickle (older indexes are rebuilt automatically); GitHub Actions CI, Deploy and Rollback workflows; project moved to the repository root; MIT license |
@@ -285,7 +286,7 @@ For the one-time VM and GitHub setup, see [deployment/04-github-actions.md](depl
 | **v0.02** | Font loading fixed under the Content-Security-Policy; VM installer added |
 | **v0.01** | Server hardening (Host and cross-site checks, security headers) and hash-pinned dependency locks |
 
-Each version is a git tag (`v0.01` … `v0.06`).
+Each version is a git tag (`v0.01` … `v0.07`).
 
 ---
 

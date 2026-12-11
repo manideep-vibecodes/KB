@@ -8,8 +8,9 @@ OpenTelemetry environment variables (put them in kb.env or .env, never in code):
   OTEL_EXPORTER_OTLP_HEADERS    SigNoz Cloud only: signoz-ingestion-key=<key>
   OTEL_SERVICE_NAME             e.g. kb-prod or kb-staging (default: kb)
 
-Spans hold the method, URL path, route, status and timing of each request. Request
-and response bodies and headers (questions, answers, logins) are not recorded.
+Spans hold the method, URL path, route, status and timing of each request, and the
+logged-in username as enduser.id. Request and response bodies and headers (questions,
+answers, passwords) are not recorded.
 """
 from __future__ import annotations
 
@@ -36,6 +37,14 @@ def setup(app) -> bool:
     trace.set_tracer_provider(_provider)
     FastAPIInstrumentor.instrument_app(app, tracer_provider=_provider, excluded_urls="api/health")
     return True
+
+
+def set_user(name) -> None:
+    """Record who made the current request (only after a successful login)."""
+    if _provider is None or not name:
+        return
+    from opentelemetry import trace
+    trace.get_current_span().set_attribute("enduser.id", str(name))
 
 
 def shutdown() -> None:
