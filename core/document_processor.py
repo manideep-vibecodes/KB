@@ -16,7 +16,8 @@ class Chunk:
 
     @property
     def chunk_id(self) -> str:
-        return hashlib.md5(self.text.encode()).hexdigest()[:12]
+        # An ID, not a security feature: usedforsecurity=False keeps the same value (SEC-2).
+        return hashlib.md5(self.text.encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 def _split_text(text: str, chunk_size: int, overlap: int) -> List[str]:

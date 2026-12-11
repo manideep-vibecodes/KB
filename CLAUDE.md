@@ -4,7 +4,9 @@
 
 Before deploying this project to any environment (staging included), run the checks in [deployment/](deployment/) in this order:
 
-1. [deployment/01-pre-deployment-checks.md](deployment/01-pre-deployment-checks.md): before anything is deployed. It also holds the rules that apply to all three files.
+1. [deployment/01-pre-deployment-checks.md](deployment/01-pre-deployment-checks.md): before anything is deployed. It also holds the rules that apply to every checklist.
+   - [deployment/01a-security-audit.md](deployment/01a-security-audit.md): the security audit (SEC checks).
+   - [deployment/01b-link-checks.md](deployment/01b-link-checks.md): the link checks (LNK checks).
 2. [deployment/02-during-deployment-checks.md](deployment/02-during-deployment-checks.md): while deploying.
 3. [deployment/03-post-deployment-checks.md](deployment/03-post-deployment-checks.md): once the new version is live.
 

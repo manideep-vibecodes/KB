@@ -649,7 +649,8 @@ class KnowledgeBase:
             try:
                 info = self._client.models.get(model=c["id"])
                 entry["limits"] = {"in": info.input_token_limit, "out": info.output_token_limit}
-            except Exception:
+            # Token limits are optional extra information, so a failure here is ignored.
+            except Exception:  # nosec B110
                 pass
             try:
                 self._client.models.generate_content(

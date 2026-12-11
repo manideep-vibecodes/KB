@@ -36,6 +36,7 @@ from pydantic import BaseModel
 from server.auth import FAILURE_DELAY_S, REALM, authenticator
 from server.kb import LOCAL_USER, Busy, KnowledgeBase, NotFound
 from server.settings import SettingsError
+from server import telemetry
 
 WEB_DIST = REPO / "web" / "dist"
 
@@ -51,9 +52,11 @@ async def lifespan(_app: FastAPI):
         kb.start_job("reindex")
     threading.Thread(target=kb.check_models, daemon=True).start()
     yield
+    telemetry.shutdown()
 
 
 app = FastAPI(title="Knowledge base", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+telemetry.setup(app)   # off unless OTEL_EXPORTER_OTLP_ENDPOINT is set
 
 # ---------------------------------------------------------------- request guards
 # KB_ALLOWED_HOSTS: comma-separated host names this server answers to (no ports).
@@ -135,7 +138,8 @@ async def guard(request, call_next):
 
 
 def _kb() -> KnowledgeBase:
-    assert kb is not None
+    if kb is None:   # only before startup finishes
+        raise HTTPException(status_code=503, detail={"message": "The knowledge base is still starting."})
     return kb
 
 

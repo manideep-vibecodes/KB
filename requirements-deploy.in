@@ -15,3 +15,7 @@ diskcache>=5.6.3
 numpy>=2.5.5
 rich>=13.0.0
 tqdm>=4.66.0
+# Optional tracing to SigNoz (server/telemetry.py); off unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+opentelemetry-instrumentation-fastapi

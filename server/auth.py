@@ -75,7 +75,8 @@ class Authenticator:
         return self.path is not None
 
     def _current_users(self) -> Dict[str, str]:
-        assert self.path is not None
+        if self.path is None:   # login off: there are no users to read
+            return {}
         try:
             mtime = self.path.stat().st_mtime
         except OSError:

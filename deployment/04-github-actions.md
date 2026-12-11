@@ -12,7 +12,9 @@ The scripts behind them are in [deployment/ci/](ci/):
 
 | Script | Purpose |
 |---|---|
-| `checks.sh` | Automated PRE checks plus a smoke test |
+| `checks.sh` | Automated PRE, SEC and LNK checks plus a smoke test of the real server |
+| `link-check.py` | LNK-1 to LNK-5: links between documents, UI → API, UI → UI, the built bundle |
+| `remote-audit.sh` | Installed on the VM: the security audit and LNK-6 live crawl (read-only except a temporary login) |
 | `run-on-vm.sh` | Connects to the VM over SSH, sends the command's arguments and reports the results |
 | `vm-entry.sh` | Installed on the VM as `/usr/local/sbin/kbgha-run`: the only command the deploy key can run |
 | `remote-common.sh`, `remote-deploy.sh`, `remote-rollback.sh` | Installed on the VM in `/usr/local/lib/kbgha/`: the deploy and rollback steps |
@@ -46,7 +48,7 @@ Port 22 on the VM must stay reachable from GitHub's runners. If SSH is ever limi
 | It can | It can't |
 |---|---|
 | `deploy <staging\|production> <version> <sha256> <commit>` | Open a shell, run any other command, or use port forwarding (`restrict` in `authorized_keys`) |
-| `rollback <env> [backup]` and `list <env>` | Touch any other service, including `kb`, which belongs to another team |
+| `rollback <env> [backup]`, `list <env>` and `audit <env> <version\|current> <pre\|post>` | Touch any other service, including `kb`, which belongs to another team |
 | Install a release published in this repository's GitHub Releases | Install anything from anywhere else, or a file whose checksum differs |
 
 Each command is logged in `/var/log/kbgha.log` on the VM, and only one deploy or rollback runs at a time.
@@ -133,4 +135,5 @@ Then run Deploy again for the same version so the post-deployment checks run aga
   - With a backup named, such as `kb-prod-v0.04-20261215T101500Z`, it restores that one.
 
   The version being replaced is saved as `...-replaced`, so you can roll forward again by naming it.
+- **Audit:** Actions → Rollback → Run workflow → action `audit`. This runs the security audit and live link check on the running version and changes nothing.
 - **See a person's view:** it's still localhost only. Use the SSH tunnel in the main README.

@@ -91,15 +91,24 @@ jobs:
           .venv/bin/pip install -q --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r requirements.lock
           .venv/bin/pip check
           python -m venv /tmp/tools
-          /tmp/tools/bin/pip install -q pip-audit==2.10.1
+          /tmp/tools/bin/pip install -q pip-audit==2.10.1 bandit==1.9.4
+
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          v=8.30.1; sum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_x64.tar.gz"
+          echo "$sum  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp/tools/bin gitleaks
 
       - name: Run checks
         env:
           TARGET: ${{ inputs.environment }}
           ACCEPTED_RISKS: ${{ inputs.accepted_risks }}
+          LINK_ONLINE: "1"
         run: |
           source .venv/bin/activate
-          PIP_AUDIT=/tmp/tools/bin/pip-audit bash deployment/ci/checks.sh
+          PIP_AUDIT=/tmp/tools/bin/pip-audit BANDIT=/tmp/tools/bin/bandit GITLEAKS=/tmp/tools/bin/gitleaks \
+            bash deployment/ci/checks.sh
 
   build:
     name: Build release
@@ -164,6 +173,14 @@ jobs:
           ref: ${{ needs.checks.outputs.commit }}
           persist-credentials: false
 
+      - name: Audit the target before installing (PRE-32, 33, 37, 38, SEC-7, SEC-8)
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          TARGET: ${{ inputs.environment }}
+        run: bash deployment/ci/run-on-vm.sh audit "$TARGET" "$VERSION" pre
+
       - name: Install, check, roll back on failure
         env:
           VM_HOST: ${{ vars.VM_HOST }}
@@ -175,12 +192,21 @@ jobs:
         run: |
           bash deployment/ci/run-on-vm.sh deploy "$TARGET" "$VERSION" "$SHA256" "$COMMIT"
 
+      - name: Security audit and live link check after installing (01a, LNK-6, PRE-36)
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          TARGET: ${{ inputs.environment }}
+        run: bash deployment/ci/run-on-vm.sh audit "$TARGET" "$VERSION" post
+
       - name: Final report reminder
         if: always()
         run: |
           {
             echo "### Still to do by a person"
             echo "- Staging only: POST-7, POST-8, POST-9, POST-11 and POST-12 (they upload test files or call the model)."
+            echo "- SEC-12: check the GitHub settings in deployment/01a-security-audit.md (needs a repo admin)."
             echo "- If this was a first install, build the index from the approved documents (DUR-8)."
             echo "- Write the final report: this summary plus the gaps in 01-pre-deployment-checks.md."
           } >>"$GITHUB_STEP_SUMMARY"

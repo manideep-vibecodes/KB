@@ -8,6 +8,7 @@
 #   deploy   <staging|production> <version> <sha256> <commit>
 #   rollback <staging|production> [backup folder]
 #   list     <staging|production>
+#   audit    <staging|production> <version|current> <pre|post>   (read-only; see remote-audit.sh)
 # Releases are downloaded only from this repository's GitHub Releases, and must match
 # the given SHA-256. Environment names map to services here, not in GitHub.
 set -uo pipefail
@@ -44,6 +45,12 @@ case $ACTION in
     URL="https://github.com/$REPO/releases/download/$VERSION/kb-$VERSION.tgz"
     cat "$LIB/remote-common.sh" "$LIB/remote-deploy.sh" >"$bundle"
     bash "$bundle" "$URL" "$SHA256" "$COMMIT" "$NAME" "$PORT" "$VERSION"
+    ;;
+  audit)
+    (( ${#ARGS[@]} == 4 )) || fail "usage: audit <env> <version> <pre|post>"
+    [[ ${ARGS[2]} =~ ^(v[0-9]+\.[0-9]+(\.[0-9]+)?|current)$ && ${ARGS[3]} =~ ^(pre|post)$ ]] || fail "bad audit arguments"
+    cat "$LIB/remote-common.sh" "$LIB/remote-audit.sh" >"$bundle"
+    bash "$bundle" "$NAME" "$PORT" "$ENV" "${ARGS[2]}" "${ARGS[3]}"
     ;;
   rollback|list)
     (( ${#ARGS[@]} <= 3 )) || fail "usage: $ACTION <env> [backup]"
