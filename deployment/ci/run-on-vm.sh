@@ -6,6 +6,7 @@
 # Usage: run-on-vm.sh deploy <env> <version> <sha256> <commit>
 #        run-on-vm.sh rollback <env> [backup]
 #        run-on-vm.sh list <env>
+#        run-on-vm.sh audit <env> <version> <pre|post>
 # Environment: VM_HOST, VM_SSH_KEY (private key), VM_SSH_KNOWN_HOSTS (host key line),
 #              VM_SSH_USER (default kbgha)
 set -euo pipefail
@@ -50,7 +51,7 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
 fi
 
 case $result in
-  deployed|listed) exit 0 ;;
+  deployed|listed|audited) exit 0 ;;
   rolled-back) [[ $action == rollback ]] && exit 0 || exit 1 ;;   # a deploy that rolled back is a failure
   needs-key) echo "::warning::$message"; exit 0 ;;
   *) echo "::error::${message:-no result from the VM}"; exit 1 ;;

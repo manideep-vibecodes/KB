@@ -1,6 +1,6 @@
 # 2 of 3: During-deployment checks
 
-Run these while the deployment is in progress, after every check in [01-pre-deployment-checks.md](01-pre-deployment-checks.md) has passed or had its risk accepted. Then run [03-post-deployment-checks.md](03-post-deployment-checks.md).
+Run these while the deployment is in progress, after every check in [01-pre-deployment-checks.md](01-pre-deployment-checks.md), [01a-security-audit.md](01a-security-audit.md) and [01b-link-checks.md](01b-link-checks.md) has passed or had its risk accepted. Then run [03-post-deployment-checks.md](03-post-deployment-checks.md).
 
 The rules (Blocker, Blocker if exposed, Warning, and the results table) are in the pre-deployment file. A failed Blocker here means stop, and roll back if the new version is already running.
 

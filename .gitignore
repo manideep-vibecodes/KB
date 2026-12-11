@@ -17,3 +17,9 @@ __pycache__/
 .index.tmp/
 web/node_modules/
 web/dist/
+
+# Deployment secrets that must never be committed (SEC-1)
+*deploy_key*
+kb.env
+/users
+*.htpasswd

@@ -114,6 +114,6 @@ Pass: `pip-audit` and `npm audit` run at least weekly against the deployed lock 
 
 End the deployment with:
 1. The deployed commit SHA, environment and time.
-2. One results table covering every PRE, DUR and POST check: ID, result (pass, fail, accepted risk or skipped), and reason.
+2. One results table covering every PRE, SEC, LNK, DUR and POST check: ID, result (pass, fail, accepted risk or skipped), and reason.
 3. Each accepted risk, with who accepted it.
 4. The gaps listed under "What these checks don't cover" in the pre-deployment file.
