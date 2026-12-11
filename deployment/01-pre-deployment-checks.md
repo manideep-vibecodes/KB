@@ -97,7 +97,7 @@ print('no integrity:', [k for k, v in pk.items() if k and not v.get('integrity')
 print('install scripts:', [k for k, v in pk.items() if v.get('hasInstallScript')])
 EOF
 ```
-Pass: the first two lists are empty, and the only install script is `node_modules/fsevents`, which is macOS-only. Also confirm that no locked version is on a published list of compromised npm releases, such as the September 2025 `chalk`/`debug` hijack and the "Shai-Hulud" worm.
+Pass: the first two lists are empty, and the only install scripts are `node_modules/fsevents`, which is macOS-only, and `node_modules/core-js` (needed by `posthog-js` since v0.08), whose postinstall only prints a funding message. Installs always use `--ignore-scripts`, so neither runs. Also confirm that no locked version is on a published list of compromised npm releases, such as the September 2025 `chalk`/`debug` hijack and the "Shai-Hulud" worm.
 At audit: pass. 156 packages, all from npmjs with checksums, and none of the September 2025 compromised versions.
 
 **PRE-15: Changes from the original author were reviewed (Blocker)**
@@ -204,6 +204,10 @@ Pass: staging runs the same version, with no `Traceback` or `ERROR` lines in its
 
 **PRE-38: The shared VM stays shared (Blocker)**
 Pass: the service name and port don't collide with the other team's `kb` (port 8000), and nothing of theirs is changed: their service, their nginx (SEC-7) and their `kbdeploy` user and sudo rule.
+
+**PRE-39: Session recordings may be sent to PostHog (Blocker where `POSTHOG_PROJECT_TOKEN` is set)**
+With the token set for a copy, the browser records sessions with PostHog (`web/src/analytics.js`) through `/ingest` on the same site, which nginx forwards to PostHog (US Cloud, project 808624). Recordings mask all text and inputs; autocapture, feature flags, referrer and campaign data are off; document names are removed from addresses and titles; each recording carries the logged-in username.
+Pass: the person deploying confirms that users may be recorded this way, and nginx's `/ingest/` location strips the `Authorization` and `Cookie` headers before forwarding. Copies without the token never load PostHog.
 
 ## What these checks don't cover
 

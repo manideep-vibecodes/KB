@@ -121,7 +121,10 @@ import json
 pk = json.load(open("package-lock.json"))["packages"]
 bad = [k for k, v in pk.items() if k and not v.get("resolved", "").startswith("https://registry.npmjs.org/")]
 bad += [k for k, v in pk.items() if k and not v.get("integrity")]
-bad += [k for k, v in pk.items() if v.get("hasInstallScript") and k != "node_modules/fsevents"]
+# Allowed: fsevents (macOS only) and core-js (its postinstall only prints a funding
+# message; allowed by the person deploying for v0.08). Every install here uses
+# --ignore-scripts, so neither script runs.
+bad += [k for k, v in pk.items() if v.get("hasInstallScript") and k not in ("node_modules/fsevents", "node_modules/core-js")]
 print(", ".join(sorted(set(bad))))
 EOF
 )

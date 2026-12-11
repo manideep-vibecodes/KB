@@ -169,6 +169,23 @@ def health():
     return {"ok": True, "index_ready": ready, "job_running": job.get("state") == "running", "job_error": bool(job.get("error"))}
 
 
+# Session replay with PostHog (web/src/analytics.js). Off unless POSTHOG_PROJECT_TOKEN is set
+# for this copy, so one build can record on production only. The browser sends to /ingest on
+# this same site, which nginx forwards to PostHog; the Content-Security-Policy stays 'self'.
+POSTHOG_TOKEN = os.environ.get("POSTHOG_PROJECT_TOKEN", "").strip()
+
+
+@app.get("/api/analytics")
+def analytics(request: Request):
+    if not POSTHOG_TOKEN:
+        return {"posthog": None}
+    return {
+        "posthog": {"token": POSTHOG_TOKEN, "api_host": "/ingest",
+                    "ui_host": os.environ.get("POSTHOG_UI_HOST", "https://us.posthog.com")},
+        "user": request.state.user,
+    }
+
+
 @app.get("/api/status")
 def status(request: Request):
     return _kb().status(request.state.user)

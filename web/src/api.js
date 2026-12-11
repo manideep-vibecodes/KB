@@ -56,6 +56,7 @@ export const api = {
   saveSettings: (values) => req('PUT', '/api/settings', values),
   estimate: (size, overlap) => req('POST', '/api/settings/estimate', { chunk_size: size, chunk_overlap: overlap }),
   clearCache: () => req('POST', '/api/cache/clear'),
+  analytics: () => req('GET', '/api/analytics'),
 }
 
 // POST /api/ask returns one JSON event per line: stage, delta, then done or error.
