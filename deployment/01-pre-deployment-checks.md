@@ -73,7 +73,7 @@ Pass: every pinned package version was released at least 7 days before the deplo
 At audit: `fastapi`, `pypdf`, `google-genai`, `uvicorn` and `faiss-cpu` all had releases from the previous 5 days, and an unpinned install would have pulled them.
 
 **PRE-11: Package names and sources are right (Warning)**
-Pass: the installed names match exactly: `faiss-cpu`, `rank-bm25`, `pypdf`, `python-dotenv`, `google-genai`, `diskcache`, `numpy`, `rich`, `tqdm`, `fastapi`, `uvicorn`, `python-multipart`. Lookalike names, such as `fpdf` instead of `fpdf2` in `demo_pdf.py`, aren't installed.
+Pass: the installed names match exactly: `faiss-cpu`, `rank-bm25`, `pypdf`, `python-dotenv`, `google-genai`, `diskcache`, `numpy`, `rich`, `tqdm`, `fastapi`, `uvicorn`, `python-multipart`, and for tracing `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` and `opentelemetry-instrumentation-fastapi` (with their `opentelemetry-*` dependencies). Lookalike names, such as `fpdf` instead of `fpdf2` in `demo_pdf.py`, aren't installed.
 Note that `faiss-cpu` is a community-built package, not one published by Meta. It and `google-genai` list no source repository on PyPI.
 
 **PRE-12: Unused heavy dependencies removed (Warning)**
