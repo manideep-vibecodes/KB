@@ -4,7 +4,7 @@
 # Install with: pip install --require-hashes --no-deps -r requirements.lock
 # The minimum versions below close known advisories (PRE-8).
 fastapi>=0.115
-uvicorn>=0.30
+uvicorn>=0.56.0
 python-multipart>=0.0.34
 pypdf>=7.2.0
 faiss-cpu>=1.16.0

@@ -1,6 +1,6 @@
 # Web app (server/ and web/). The RAG itself needs requirements.txt.
 fastapi>=0.115
-uvicorn>=0.30
+uvicorn>=0.56.0
 python-multipart>=0.0.9
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
